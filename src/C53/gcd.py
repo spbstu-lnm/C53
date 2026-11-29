@@ -5,21 +5,50 @@ from dataclasses import dataclass
 
 
 class ExtendedEuclidAlgorithm:
-    def perform_and_get_report(self, a, b) -> ExtendedGCDReport:
-        report = ExtendedGCDReport(a, b)
-        
-        # TODO
+    @staticmethod
+    def get_report(a: int, b: int) -> ExtendedGCDReport:
+        prev_r, curr_r = max(a, b), min(a, b)
+        prev_x, curr_x = 1, 0
+        prev_y, curr_y = 0, 1
 
-        return report
+        if curr_r < 0:
+            raise ValueError("A and B must be positive")
 
-    def perform_and_get_result(self, a, b) -> int:
-        return self.perform_and_get_report(a, b).gcd
+        i = 0
+        while curr_r != 0:
+            q, next_r = divmod(prev_r, curr_r)
+
+            prev_r, curr_r = curr_r, next_r
+            prev_x, curr_x = curr_x, prev_x - q * curr_x
+            prev_y, curr_y = curr_y, prev_y - q * curr_y
+            
+            i += 1
+
+        return ExtendedGCDReport(
+            a=a, b=b,
+            gcd=prev_r,
+            x=prev_x, y=prev_y,
+            iteration_cnt=i,
+        )
+
+    @classmethod
+    def get_gcd(cls, a: int, b: int) -> int:
+        return cls.get_report(a, b).gcd
 
 
-@dataclass
+@dataclass(frozen=True)
 class ExtendedGCDReport:
     a: int
     b: int
-    gcd: int = 1
-    x: int = -1
-    y: int = -1
+    gcd: int
+    x: int
+    y: int
+    iteration_cnt: int = 0
+
+    def __str__(self) -> str:
+        return (
+            "Extended GCD Report\n"
+            f"    A: {self.a} // B: {self.b}\n"
+            f"    GCD: {self.gcd}\n"
+            f"    X: {self.x} // Y: {self.y}"
+        )

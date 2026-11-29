@@ -4,7 +4,7 @@
 from argparse import ArgumentParser, Namespace
 from sys import exit, stderr
 
-from .primality import MillerRabinTest  # TODO: check if required
+# TODO
 
 
 MILLER_RABIN_ROUND_AMT = 5

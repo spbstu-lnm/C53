@@ -5,7 +5,8 @@ from abc import ABC, abstractmethod
 from timeit import repeat
 from random import Random
 from collections import deque
-from math import gcd, isqrt
+
+from .gcd import ExtendedEuclidAlgorithm
 
 
 OPTIMAL_BENCHMARK_REPEAT_AMT = 5
@@ -90,7 +91,7 @@ class FermatTest(PrimalityTestABC):
 
         res.witnesses.append(a)
 
-        divisor = gcd(a, n)
+        divisor = ExtendedEuclidAlgorithm.get_gcd(a, n)
         if divisor != 1:
             res.is_prime = False
             res.reason = f"gcd({a}, {n}) = {divisor} is greater than 1"
@@ -113,55 +114,17 @@ class SolovayStrassenTest(PrimalityTestABC):
     def algorithm_name(self) -> str:
         return 'Solovay--Strassen'
 
-    @staticmethod
-    def _jacobi_symbol(a: int, n: int) -> int:
-        if n < 3 or (n % 2 == 0):
-            raise ValueError('n must be an odd integer greater or equal 3')
-        if a < 0 or a >= n:
-            raise ValueError('a must lie in [0, n)')
-        
-        g = 1
-
-        while True:
-            if a == 0:
-                return 0
-
-            if a == 1:
-                return g
-
-            a1 = a
-            k = 0
-            while (a1 & 1) == 0:
-                a1 >>= 1
-                k += 1
-
-            if ((k & 1) == 1) and ((n & 7) in (3, 5)):
-                s = -1
-            else:
-                s = 1
-            
-            if a1 == 1:
-                return g * s
-
-            if ((n & 3) == 3) and ((a1 & 3) == 3):
-                s = -s
-
-            a = n % a1
-            n = a1
-            g = g * s
-
-
     def _perform_round(self, rng: Random, res: TestResult) -> bool:
         n = res.candidate
         a = rng.randint(2, n - 2)
 
         res.witnesses.append(a)
 
-        symbol = self._jacobi_symbol(a, n)
+        symbol = jacobi_symbol(a, n)
 
         r = pow(a, (n - 1) // 2, n)
 
-        if gcd(a, n) != 1 or r != symbol % n:
+        if ExtendedEuclidAlgorithm.get_gcd(a, n) != 1 or r != symbol % n:
             res.is_prime = False
             res.reason = f"Euler criterion failed for base {a}: residue {r}, Jacobi symbol {symbol}"
 
@@ -246,34 +209,72 @@ class TestResultPrinter:
 
 
 class CarmichaelProvider:
-    min: int
-    mrt: MillerRabinTest
+    def __init__(
+        self,
+        min_val: int = 10**29,
+        mrpt: MillerRabinTest | None = None,
+        rng: Random | None = None,
+    ) -> None:
+        self.mrt = mrpt or MillerRabinTest(15)
+        self.rng = rng or Random()
+        self.min_val = max(561, min_val)
 
-    def __init__(self, min_val: int = 10**29, mrpt: MillerRabinTest | None = None) -> None:
-        self.mrt = mrpt if mrpt else MillerRabinTest(15)
+        # calculating min k once on init
+        self._min_k = self._calculate_min_k(self.min_val)
+        self._span = max(1000, self._min_k // 10)
 
-        if min_val < 561:
-            min_val = 561
-        self.min = min_val
+    @staticmethod
+    def _calculate_min_k(min_val: int) -> int:
+        # estimated cubic root of (min_val / 1296)
+        k = max(1, int((min_val // 1296) ** (1 / 3)) - 1)
+        while (6 * k + 1) * (12 * k + 1) * (18 * k + 1) < min_val:
+            k += 1
+        return k
 
-    def get_number(self, rng: Random | None = None) -> int:
-        if rng is None:
-            rng = Random()
-
-        # Calculate minimum k for Chernick's method: (6k+1)(12k+1)(18k+1) >= self.min
-        min_k = max(1, isqrt(isqrt(self.min // 1296)) ** 2)
-        while (6 * min_k + 1) * (12 * min_k + 1) * (18 * min_k + 1) < self.min:
-            min_k += 1
-
-        # Set search window to 10% of min_k (at least 1000) to ensure randomness
-        span = max(1000, min_k // 10)
-
+    def get_number(self) -> int:
         while True:
-            k = rng.randint(min_k, min_k + span)
+            k = self.rng.randint(self._min_k, self._min_k + self._span)
             p1 = 6 * k + 1
             p2 = 12 * k + 1
             p3 = 18 * k + 1
 
-            # Check if all three factors are prime
-            if all([self.mrt.is_prime(p).is_prime for p in {p1, p2, p3}]):
+            # generator w/o [] -> lazy check
+            if all(self.mrt.is_prime(p).is_prime for p in (p1, p2, p3)):
                 return p1 * p2 * p3
+
+
+def jacobi_symbol(a: int, n: int) -> int:
+    if n < 3 or (n % 2 == 0):
+        raise ValueError('n must be an odd integer greater or equal 3')
+    if a < 0 or a >= n:
+        raise ValueError('a must lie in [0, n)')
+        
+    g = 1
+
+    while True:
+        if a == 0:
+            return 0
+
+        if a == 1:
+            return g
+
+        a1 = a
+        k = 0
+        while (a1 & 1) == 0:
+            a1 >>= 1
+            k += 1
+
+        if ((k & 1) == 1) and ((n & 7) in (3, 5)):
+            s = -1
+        else:
+            s = 1
+            
+        if a1 == 1:
+            return g * s
+
+        if ((n & 3) == 3) and ((a1 & 3) == 3):
+            s = -s
+
+        a = n % a1
+        n = a1
+        g = g * s
