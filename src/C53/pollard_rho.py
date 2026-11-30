@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from random import Random
 from time import perf_counter
 
+from .factorization_common import integer_ceil_sqrt
 from .gcd import ExtendedEuclidAlgorithm
 
 
@@ -91,7 +92,7 @@ def _pollard_rho_attempt(
     )
 
 
-def pollard_rho(
+def _run_pollard_rho(
     number: int,
     func: Callable[[int, int], int] | None = None,
     *,
@@ -167,6 +168,59 @@ def pollard_rho(
     return PollardRhoResult(
         number, None, attempts, perf_counter() - total_started, "attempt_limit", mapping
     )
+
+
+class PollardRho:
+    """Pollard rho factoriser configured with a mapping and restart policy."""
+
+    def __init__(
+        self,
+        func: Callable[[int, int], int] | None = None,
+        *,
+        start: int = 2,
+        constant: int = 1,
+        max_iterations: int = 2_000_000,
+        max_attempts: int = 100,
+        seed: int = 53,
+    ) -> None:
+        self.func = func
+        self.start = start
+        self.constant = constant
+        self.max_iterations = max_iterations
+        self.max_attempts = max_attempts
+        self.seed = seed
+
+    def factor(self, number: int) -> PollardRhoResult:
+        return _run_pollard_rho(
+            number,
+            self.func,
+            start=self.start,
+            constant=self.constant,
+            max_iterations=self.max_iterations,
+            max_attempts=self.max_attempts,
+            seed=self.seed,
+        )
+
+
+def pollard_rho(
+    number: int,
+    func: Callable[[int, int], int] | None = None,
+    *,
+    start: int = 2,
+    constant: int = 1,
+    max_iterations: int = 2_000_000,
+    max_attempts: int = 100,
+    seed: int = 53,
+) -> PollardRhoResult:
+    """Compatibility wrapper for :class:`PollardRho`."""
+    return PollardRho(
+        func,
+        start=start,
+        constant=constant,
+        max_iterations=max_iterations,
+        max_attempts=max_attempts,
+        seed=seed,
+    ).factor(number)
 
 
 def pollard_rho_factor(
@@ -248,9 +302,7 @@ def print_pollard_rho_report(result: PollardRhoResult) -> None:
         print("No non-trivial factor: n is one of the primes 2 or 3.")
     else:
         print("No non-trivial divisor was found; this does not prove that n is prime.")
-        expected = isqrt(isqrt(n))
-        if expected ** 4 < n:
-            expected += 1
+        expected = integer_ceil_sqrt(integer_ceil_sqrt(n))
         print("Heuristic estimate for a balanced semiprime: O(n^(1/4)) iterations.")
         print(f"Approximate expected work: {expected} iterations.")
         if result.total_iterations and result.elapsed > 0:

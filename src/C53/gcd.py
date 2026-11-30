@@ -7,12 +7,13 @@ from dataclasses import dataclass
 class ExtendedEuclidAlgorithm:
     @staticmethod
     def get_report(a: int, b: int) -> ExtendedGCDReport:
-        prev_r, curr_r = max(a, b), min(a, b)
+        if a < 0 or b < 0:
+            raise ValueError("a and b must be non-negative")
+
+        original_a, original_b = a, b
+        prev_r, curr_r = a, b
         prev_x, curr_x = 1, 0
         prev_y, curr_y = 0, 1
-
-        if curr_r < 0:
-            raise ValueError("A and B must be positive")
 
         i = 0
         while curr_r != 0:
@@ -25,7 +26,7 @@ class ExtendedEuclidAlgorithm:
             i += 1
 
         return ExtendedGCDReport(
-            a=a, b=b,
+            a=original_a, b=original_b,
             gcd=prev_r,
             x=prev_x, y=prev_y,
             iteration_cnt=i,
