@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from time import perf_counter
 
-from .factorization_algorithm import FactorizationAlgorithm, format_sequence
+from .factorization_algorithm import FactorizationAlgorithm, format_integer, format_sequence
 from .factorization_common import (
     SmoothRelation, factor_base, factor_from_relations, factor_over_base, integer_sqrt,
     primes_up_to,
@@ -94,22 +94,22 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
     def print_report(self, result: ContinuedFractionResult) -> None:
         print("=" * 78)
         print("CONTINUED FRACTION FACTORISATION")
-        print(f"n = {result.number}")
+        print(f"n = {format_integer(result.number)}")
         print(f"Factor-base bounds tried: {result.attempt_bounds}")
         print(f"Final factor base ({len(result.factor_base)} elements): {format_sequence(result.factor_base)}")
         print(f"Convergents examined: {len(result.convergents)}; smooth relations: {len(result.relations)}")
         print("P_i | P_i^2 mod n | exponent vector")
         for relation in result.relations[:5]:
-            print(f"{relation.left} | {relation.left * relation.left % result.number} | {relation.exponents}")
+            print(f"{format_integer(relation.left)} | {format_integer(relation.left * relation.left % result.number)} | {relation.exponents}")
         if len(result.relations) > 5:
             print("...")
         print("Linear dependencies: incremental Gaussian elimination over GF(2).")
-        print(f"s = {result.s}")
-        print(f"t = {result.t}")
+        print(f"s = {format_integer(result.s) if result.s is not None else None}")
+        print(f"t = {format_integer(result.t) if result.t is not None else None}")
         print(f"Status: {result.status}")
         print(f"Execution time: {result.elapsed:.6f} s")
         if result.factor is not None:
-            print(f"Factorization: {result.number} = {result.factor} * {result.number // result.factor}")
+            print(f"Factorization: {format_integer(result.number)} = {format_integer(result.factor)} * {format_integer(result.number // result.factor)}")
             if result.s is None:
                 print("Conclusion: a divisor was found during the preliminary trial division.")
             else:
