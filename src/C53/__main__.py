@@ -9,6 +9,8 @@ from .pollard_p_minus_one import PollardPMinusOne
 from .pollard_rho import PollardRho
 from .quadratic_sieve import QuadraticSieve
 
+from .primality import MillerRabinTest
+
 
 def parse_args() -> Namespace:
     parser = ArgumentParser(
@@ -43,6 +45,9 @@ def parse_args() -> Namespace:
 def main() -> None:
     try:
         args = parse_args()
+
+        if MillerRabinTest().is_prime(args.number).is_prime:
+            raise ValueError("entered number is prime")
 
         if args.method == "p-1":
             algorithm = PollardPMinusOne(
