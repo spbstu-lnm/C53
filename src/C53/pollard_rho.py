@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from random import Random
 from time import perf_counter
 
+from .factorization_algorithm import FactorizationAlgorithm
 from .factorization_common import integer_ceil_sqrt
 from .gcd import ExtendedEuclidAlgorithm
 
@@ -170,7 +171,7 @@ def _run_pollard_rho(
     )
 
 
-class PollardRho:
+class PollardRho(FactorizationAlgorithm[PollardRhoResult]):
     """Pollard rho factoriser configured with a mapping and restart policy."""
 
     def __init__(
@@ -200,6 +201,9 @@ class PollardRho:
             max_attempts=self.max_attempts,
             seed=self.seed,
         )
+
+    def print_report(self, result: PollardRhoResult) -> None:
+        print_pollard_rho_report(result)
 
 
 def pollard_rho(

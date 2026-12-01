@@ -21,4 +21,6 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 cfrac --bound 1000 --limit 10
 
 `--bound` sets the upper limit of the prime factor base for all methods;
 `--limit` bounds the number of rho iterations or the number of values examined
-by a quadratic method.
+by a quadratic method. `--attempts` limits retries: p-1 uses new bases, the
+quadratic sieve advances to the next interval, and CFRAC expands its factor
+base after an unsuccessful pass.

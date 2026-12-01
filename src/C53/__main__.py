@@ -6,7 +6,7 @@ from sys import exit, stderr
 
 from .continued_fraction import ContinuedFractionFactorization
 from .pollard_p_minus_one import PollardPMinusOne
-from .pollard_rho import pollard_rho, print_pollard_rho_report
+from .pollard_rho import PollardRho
 from .quadratic_sieve import QuadraticSieve
 
 
@@ -21,8 +21,19 @@ def parse_args() -> Namespace:
         "method", choices=("rho", "p-1", "qs", "cfrac"),
         help="factorisation algorithm",
     )
-    parser.add_argument("--bound", type=int, default=1_000, help="upper limit of the prime factor base")
-    parser.add_argument("--limit", type=int, default=50_000, help="iteration or interval limit")
+
+    parser.add_argument(
+        "--bound", type=int, default=1_000, 
+        help="upper limit of the prime factor base",
+    )
+    parser.add_argument(
+        "--limit", type=int, default=50_000,
+        help="iteration or interval limit",
+    )
+    parser.add_argument(
+        "--attempts", type=int, default=100,
+        help="maximum number of algorithm attempts",
+    )
 
     args = parser.parse_args()
 
@@ -33,26 +44,24 @@ def main() -> None:
     try:
         args = parse_args()
 
-        if args.method == "rho":
-            print_pollard_rho_report(pollard_rho(args.number, max_iterations=args.limit))
-            return
-
         if args.method == "p-1":
-            result = PollardPMinusOne(args.bound).factor(args.number)
+            algorithm = PollardPMinusOne(
+                args.bound, max_attempts=args.attempts,
+            )
         elif args.method == "qs":
-            result = QuadraticSieve(args.bound, args.limit).factor(args.number)
+            algorithm = QuadraticSieve(
+                args.bound, args.limit, args.attempts,
+            )
+        elif args.method == "cfrac":
+            algorithm = ContinuedFractionFactorization(
+                args.bound, args.limit, args.attempts,
+            )
         else:
-            result = ContinuedFractionFactorization(args.bound, args.limit).factor(args.number)
+            algorithm = PollardRho(
+                max_iterations=args.limit, max_attempts=args.attempts,
+            )
 
-        print(f"Method: {args.method}")
-        print(f"n = {result.number}")
-        print(f"Status: {result.status}")
-        print(f"Factor base: {getattr(result, 'factor_base', ())}")
-        print(f"Execution time: {result.elapsed:.6f} s")
-        if result.factor is not None:
-            print(f"Factorization: {result.number} = {result.factor} * {result.number // result.factor}")
-        else:
-            print("No non-trivial divisor was found with these parameters.")
+        algorithm.execute(args.number)
     
     except KeyboardInterrupt:
         print("\nCaught keyboard interrupt. Exiting...", file=stderr)
