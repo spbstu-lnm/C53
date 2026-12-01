@@ -48,6 +48,8 @@ def main() -> None:
 
         if MillerRabinTest().is_prime(args.number).is_prime:
             raise ValueError("entered number is prime")
+        if args.number < 2:
+            raise ValueError("number must not be less than 2")
 
         if args.method == "p-1":
             algorithm = PollardPMinusOne(
