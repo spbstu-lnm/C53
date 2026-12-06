@@ -26,15 +26,20 @@ def parse_args() -> Namespace:
 
     parser.add_argument(
         "--bound", type=int, default=1_000, 
-        help="upper limit of the prime factor base",
+        help="initial upper limit of the prime factor base",
     )
     parser.add_argument(
         "--limit", type=int, default=50_000,
-        help="iteration or interval limit",
+        help="initial iteration budget or sieve interval size",
     )
     parser.add_argument(
         "--attempts", type=int, default=100,
-        help="maximum number of algorithm attempts",
+        help="retries between automatic parameter increases",
+    )
+    parser.add_argument(
+        "--no-progress",
+        action="store_true",
+        help="disable the live progress display",
     )
 
     args = parser.parse_args()
@@ -46,26 +51,29 @@ def main() -> None:
     try:
         args = parse_args()
 
-        if MillerRabinTest().is_prime(args.number).is_prime:
+        if MillerRabinTest(25).is_prime(args.number).is_prime:
             raise ValueError("entered number is prime")
         if args.number < 2:
             raise ValueError("number must not be less than 2")
 
+        progress = False if args.no_progress else None
+
         if args.method == "p-1":
             algorithm = PollardPMinusOne(
-                args.bound, max_attempts=args.attempts,
+                args.bound, max_attempts=args.attempts, progress=progress,
             )
         elif args.method == "qs":
             algorithm = QuadraticSieve(
-                args.bound, args.limit, args.attempts,
+                args.bound, args.limit, args.attempts, progress=progress,
             )
         elif args.method == "cfrac":
             algorithm = ContinuedFractionFactorization(
-                args.bound, args.limit, args.attempts,
+                args.bound, args.limit, args.attempts, progress=progress,
             )
         else:
             algorithm = PollardRho(
                 max_iterations=args.limit, max_attempts=args.attempts,
+                progress=progress,
             )
 
         algorithm.execute(args.number)
