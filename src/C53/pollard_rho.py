@@ -7,7 +7,7 @@ from random import Random
 from time import perf_counter
 
 from .factorization_algorithm import FactorizationAlgorithm
-from .factorization_common import integer_ceil_sqrt
+from .factorization_common import integer_ceil_sqrt, is_probable_prime
 from .gcd import ExtendedEuclidAlgorithm
 
 
@@ -52,32 +52,72 @@ def _pollard_rho_attempt(
     max_iterations: int,
     func: Callable[[int, int], int] | None = None,
 ) -> RhoAttempt:
-    """Run one Floyd-cycle attempt and retain only the first/last five rows."""
+    """Run one Brent-cycle attempt with batched gcd calculations."""
     def f(value: int) -> int:
         if func is not None:
             return func(value, number) % number
         return (value * value + constant) % number
 
-    a = b = start
+    y = start % number
     divisor = 1
     iterations = 0
+    cycle_length = 1
+    batch_size = 128
+    fallback_start = y
+    x = y
     first_steps: list[tuple[int, int, int, int]] = []
     last_steps: deque[tuple[int, int, int, int]] = deque(maxlen=5)
     started_at = perf_counter()
     interrupted = False
 
+    def record(left: int, right: int, gcd_value: int = 1) -> None:
+        row = (iterations, left, right, gcd_value)
+        if len(first_steps) < 5:
+            first_steps.append(row)
+        last_steps.append(row)
+
     try:
         while divisor == 1 and iterations < max_iterations:
-            # Algorithm 6.1: a advances once, b advances twice.
-            a = f(a)
-            b = f(f(b))
-            divisor = ExtendedEuclidAlgorithm.get_gcd(abs(a - b), number)
-            iterations += 1
+            x = y
+            for _ in range(cycle_length):
+                if iterations >= max_iterations:
+                    break
+                y = f(y)
+                iterations += 1
+                record(x, y)
 
-            row = (iterations, a, b, divisor)
-            if len(first_steps) < 5:
-                first_steps.append(row)
-            last_steps.append(row)
+            offset = 0
+            while offset < cycle_length and divisor == 1 and iterations < max_iterations:
+                fallback_start = y
+                product = 1
+                batch_end = min(batch_size, cycle_length - offset)
+                for _ in range(batch_end):
+                    if iterations >= max_iterations:
+                        break
+                    y = f(y)
+                    product = (product * abs(x - y)) % number
+                    iterations += 1
+                    record(x, y)
+                divisor = ExtendedEuclidAlgorithm.get_gcd(product, number)
+                if last_steps:
+                    row = last_steps[-1]
+                    updated = (row[0], row[1], row[2], divisor)
+                    last_steps[-1] = updated
+                    if first_steps and first_steps[-1][0] == row[0]:
+                        first_steps[-1] = updated
+                offset += batch_end
+
+            cycle_length *= 2
+
+        # A batched product can hide the useful factor when it contains
+        # several zero-divisors. Replay the last batch one difference at a time.
+        if divisor == number:
+            divisor = 1
+            while divisor == 1 and iterations < max_iterations:
+                fallback_start = f(fallback_start)
+                divisor = ExtendedEuclidAlgorithm.get_gcd(abs(x - fallback_start), number)
+                iterations += 1
+                record(x, fallback_start, divisor)
     except KeyboardInterrupt:
         interrupted = True
 
@@ -130,19 +170,28 @@ def _run_pollard_rho(
             "success", "even-input shortcut",
         )
 
+    if is_probable_prime(number):
+        return PollardRhoResult(
+            number, None, [], perf_counter() - total_started,
+            "prime", "Miller-Rabin probable-prime precheck",
+        )
+
     rng = Random(seed)
     attempts: list[RhoAttempt] = []
     current_start = start % number
     current_constant = constant
     failed_starts = 0
     mapping = "custom func(x, n)" if func is not None else "f(x) = (x^2 + k) mod n"
+    attempts_in_round = 0
+    per_attempt_iterations = max_iterations
 
     try:
-        for _ in range(max_attempts):
+        while True:
             attempt = _pollard_rho_attempt(
-                number, current_start, current_constant, max_iterations, func
+                number, current_start, current_constant, per_attempt_iterations, func
             )
             attempts.append(attempt)
+            attempts_in_round += 1
 
             if 1 < attempt.divisor < number:
                 return PollardRhoResult(
@@ -155,20 +204,23 @@ def _run_pollard_rho(
                     perf_counter() - total_started, "interrupted", mapping,
                 )
 
-            # d=n gives an unhelpful collision; d=1 means the limit expired.
             failed_starts += 1
             current_start = rng.randrange(2, number - 1)
             if failed_starts == 5 and func is None:
                 current_constant = rng.randrange(1, number - 1)
                 failed_starts = 0
+
+            # max_attempts is a tuning interval, not a terminal failure count.
+            if attempts_in_round >= max_attempts:
+                attempts_in_round = 0
+                per_attempt_iterations *= 2
+                if func is None:
+                    current_constant = rng.randrange(1, number - 1)
     except KeyboardInterrupt:
         return PollardRhoResult(
             number, None, attempts, perf_counter() - total_started, "interrupted", mapping
         )
 
-    return PollardRhoResult(
-        number, None, attempts, perf_counter() - total_started, "attempt_limit", mapping
-    )
 
 
 class PollardRho(FactorizationAlgorithm[PollardRhoResult]):

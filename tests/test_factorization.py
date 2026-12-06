@@ -12,19 +12,48 @@ from C53.quadratic_sieve import QuadraticSieve
 
 
 class FactorizationTests(unittest.TestCase):
+    def assert_valid_factor(self, number: int, factor: int | None) -> None:
+        self.assertIsNotNone(factor)
+        assert factor is not None
+        self.assertGreater(factor, 1)
+        self.assertLess(factor, number)
+        self.assertEqual(number % factor, 0)
+
     def test_methods_return_valid_divisors(self) -> None:
         cases = (
-            ("rho", 8051, pollard_rho(8051, max_iterations=10_000).factor),
-            ("p-1", 10007 * 10009, PollardPMinusOne(1_000).factor(10007 * 10009).factor),
-            ("qs", 10403, QuadraticSieve(200, 10_000).factor(10403).factor),
-            ("cfrac", 1009 * 1013, ContinuedFractionFactorization(100, 10_000).factor(1009 * 1013).factor),
+            (8051, pollard_rho(8051, max_iterations=10_000).factor),
+            (10007 * 10009, PollardPMinusOne(1_000).factor(10007 * 10009).factor),
+            (10403, QuadraticSieve(200, 10_000).factor(10403).factor),
+            (1009 * 1013, ContinuedFractionFactorization(100, 10_000).factor(1009 * 1013).factor),
         )
-        for name, number, factor in cases:
-            with self.subTest(method=name):
-                self.assertIsNotNone(factor)
-                self.assertGreater(factor, 1)
-                self.assertLess(factor, number)
-                self.assertEqual(number % factor, 0)
+        for number, factor in cases:
+            with self.subTest(number=number):
+                self.assert_valid_factor(number, factor)
+
+    def test_all_methods_factor_documented_20_digit_number(self) -> None:
+        number = 17_481_287_273_784_373_987
+        results = (
+            ("rho", PollardRho(max_iterations=50_000, max_attempts=100).factor(number)),
+            ("p-1", PollardPMinusOne(1_000, max_attempts=100).factor(number)),
+            ("qs", QuadraticSieve(1_000, 20_000, 100).factor(number)),
+            ("cfrac", ContinuedFractionFactorization(1_000, 50_000, 10).factor(number)),
+        )
+        for method, result in results:
+            with self.subTest(method=method):
+                self.assert_valid_factor(number, result.factor)
+                self.assertEqual(result.status, "success")
+
+    def test_probable_prime_inputs_do_not_enter_retry_loops(self) -> None:
+        prime = 101
+        algorithms = (
+            PollardRho(),
+            PollardPMinusOne(),
+            QuadraticSieve(),
+            ContinuedFractionFactorization(),
+        )
+        for algorithm in algorithms:
+            with self.subTest(algorithm=type(algorithm).__name__):
+                self.assertEqual(algorithm.factor(prime).status, "prime")
 
     def test_all_algorithms_implement_execution_interface(self) -> None:
         algorithms = (
@@ -42,28 +71,18 @@ class FactorizationTests(unittest.TestCase):
                 self.assertIn("Status:", output.getvalue())
                 self.assertIn("Execution time:", output.getvalue())
 
-    def test_limited_algorithms_continue_attempts(self) -> None:
+    def test_attempt_limits_trigger_parameter_growth_not_failure(self) -> None:
         number = 8051
         p_minus_one = PollardPMinusOne(2, bases=(2,), max_attempts=3).factor(number)
         quadratic = QuadraticSieve(2, interval=1, max_attempts=3).factor(number)
         cfrac = ContinuedFractionFactorization(2, max_iterations=1, max_attempts=3).factor(number)
 
-        self.assertEqual(len(p_minus_one.attempts), 3)
-        self.assertEqual(len(quadratic.intervals), 3)
-        self.assertEqual(cfrac.attempt_bounds, (2, 4, 6))
-
-    def test_unsuccessful_reports_include_time_estimates(self) -> None:
-        algorithms = (
-            PollardPMinusOne(2, bases=(2,), max_attempts=3),
-            QuadraticSieve(2, interval=1, max_attempts=3),
-            ContinuedFractionFactorization(2, max_iterations=1, max_attempts=3),
-        )
-        for algorithm in algorithms:
-            with self.subTest(algorithm=type(algorithm).__name__):
-                output = StringIO()
-                with redirect_stdout(output):
-                    algorithm.execute(8051)
-                self.assertIn("Estimated remaining time", output.getvalue())
+        self.assert_valid_factor(number, p_minus_one.factor)
+        self.assertTrue(any(attempt.bound > 2 for attempt in p_minus_one.attempts))
+        self.assert_valid_factor(number, quadratic.factor)
+        self.assertGreater(len(quadratic.intervals), 3)
+        self.assert_valid_factor(number, cfrac.factor)
+        self.assertGreater(len(cfrac.attempt_bounds), 3)
 
 
 if __name__ == "__main__":

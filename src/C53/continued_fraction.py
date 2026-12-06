@@ -6,7 +6,7 @@ from time import perf_counter
 from .factorization_algorithm import FactorizationAlgorithm, format_integer, format_sequence
 from .factorization_common import (
     SmoothRelation, factor_base, factor_from_relations, factor_over_base, integer_sqrt,
-    primes_up_to,
+    is_probable_prime, primes_up_to,
 )
 
 
@@ -22,6 +22,7 @@ class ContinuedFractionResult:
     t: int | None
     elapsed: float
     status: str
+    convergents_examined: int = 0
 
 
 class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionResult]):
@@ -44,33 +45,63 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         if root * root == number:
             return ContinuedFractionResult(number, root, (), (), (), (), root, root, perf_counter() - started, "success")
 
+        if is_probable_prime(number):
+            return ContinuedFractionResult(number, None, (), (), (), (), None, None, perf_counter() - started, "prime")
+
         attempt_bounds: list[int] = []
-        last_base: list[int] = []
-        last_convergents: list[tuple[int, int]] = []
-        last_relations: list[SmoothRelation] = []
-        for attempt in range(self.max_attempts):
-            current_bound = self.bound * (attempt + 1)
-            attempt_bounds.append(current_bound)
+        convergent_samples: list[tuple[int, int]] = []
+        convergents_examined = 0
+        all_relations: list[SmoothRelation] = []
+        seen_relations: set[int] = set()
+        attempt = 0
+        while True:
+            stage = attempt // self.max_attempts
+            pass_in_stage = attempt % self.max_attempts
+            current_bound = self.bound * (stage + 1)
+            iteration_limit = self.max_iterations * (pass_in_stage + 1)
+            if not attempt_bounds or attempt_bounds[-1] != current_bound:
+                attempt_bounds.append(current_bound)
+
             for prime in primes_up_to(current_bound):
                 if 1 < prime < number and number % prime == 0:
                     return ContinuedFractionResult(number, prime, (prime,), tuple(attempt_bounds), (), (), None, None, perf_counter() - started, "success")
-            base, convergents, relations, factor, s, t = self._run_attempt(number, root, current_bound)
-            last_base, last_convergents, last_relations = base, convergents, relations
+
+            base, convergents, relations, _, _, _, examined = self._run_attempt(
+                number, root, current_bound, iteration_limit
+            )
+            convergents_examined += examined
+            if not convergent_samples:
+                convergent_samples.extend(convergents)
+
+            # A larger factor base can make a previously non-smooth value
+            # usable. Re-factor every distinct relation over the current base.
+            for relation in relations:
+                if relation.left not in seen_relations:
+                    seen_relations.add(relation.left)
+                    all_relations.append(relation)
+            normalized_relations: list[SmoothRelation] = []
+            for relation in all_relations:
+                exponents = factor_over_base(relation.value, base)
+                if exponents is not None:
+                    normalized_relations.append(SmoothRelation(relation.left, relation.value, tuple(exponents)))
+            all_relations = normalized_relations
+            factor, s, t = factor_from_relations(number, base, all_relations)
             if factor is not None:
-                return ContinuedFractionResult(number, factor, tuple(base), tuple(attempt_bounds), tuple(convergents), tuple(relations), s, t, perf_counter() - started, "success")
-        return ContinuedFractionResult(number, None, tuple(last_base), tuple(attempt_bounds), tuple(last_convergents), tuple(last_relations), None, None, perf_counter() - started, "attempt_limit")
+                return ContinuedFractionResult(number, factor, tuple(base), tuple(attempt_bounds), tuple(convergent_samples), tuple(all_relations), s, t, perf_counter() - started, "success", convergents_examined)
+            attempt += 1
 
     def _run_attempt(
-        self, number: int, root: int, bound: int,
-    ) -> tuple[list[int], list[tuple[int, int]], list[SmoothRelation], int | None, int | None, int | None]:
+        self, number: int, root: int, bound: int, max_iterations: int | None = None,
+    ) -> tuple[list[int], list[tuple[int, int]], list[SmoothRelation], int | None, int | None, int | None, int]:
         base = factor_base(number, bound)
         relations: list[SmoothRelation] = []
         convergents: list[tuple[int, int]] = []
+        convergents_examined = 0
         m, denominator, term = 0, 1, root
         prev2_num, prev_num = 0, 1
         prev2_den, prev_den = 1, 0
         target = len(base) + 8
-        for _ in range(self.max_iterations):
+        for _ in range(max_iterations if max_iterations is not None else self.max_iterations):
             numerator = term * prev_num + prev2_num
             convergent_denominator = term * prev_den + prev2_den
             prev2_num, prev_num = prev_num, numerator
@@ -81,15 +112,17 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                 break
             term = (root + m) // denominator
             value = numerator * numerator - number * convergent_denominator * convergent_denominator
-            convergents.append((numerator, numerator * numerator % number))
+            if len(convergents) < 5:
+                convergents.append((numerator, numerator * numerator % number))
+            convergents_examined += 1
             exponents = factor_over_base(value, base)
             if exponents is not None:
                 relations.append(SmoothRelation(numerator, value, tuple(exponents)))
                 if len(relations) >= target:
                     factor, s, t = factor_from_relations(number, base, relations)
                     if factor is not None:
-                        return base, convergents, relations, factor, s, t
-        return base, convergents, relations, None, None, None
+                        return base, convergents, relations, factor, s, t, convergents_examined
+        return base, convergents, relations, None, None, None, convergents_examined
 
     def print_report(self, result: ContinuedFractionResult) -> None:
         print("=" * 78)
@@ -97,7 +130,8 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         print(f"n = {format_integer(result.number)}")
         print(f"Factor-base bounds tried: {result.attempt_bounds}")
         print(f"Final factor base ({len(result.factor_base)} elements): {format_sequence(result.factor_base)}")
-        print(f"Convergents examined: {len(result.convergents)}; smooth relations: {len(result.relations)}")
+        examined = result.convergents_examined or len(result.convergents)
+        print(f"Convergents examined: {examined}; smooth relations: {len(result.relations)}")
         print("P_i | P_i^2 mod n | exponent vector")
         for relation in result.relations[:5]:
             print(f"{format_integer(relation.left)} | {format_integer(relation.left * relation.left % result.number)} | {relation.exponents}")
@@ -120,7 +154,7 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         print("=" * 78)
 
     def _print_remaining_estimate(self, result: ContinuedFractionResult) -> None:
-        convergents_checked = len(result.convergents)
+        convergents_checked = result.convergents_examined or len(result.convergents)
         target_relations = len(result.factor_base) + 8
         if not convergents_checked or not result.elapsed:
             print("Estimated remaining time for one additional pass: unavailable.")
@@ -151,5 +185,5 @@ def continued_fraction_factor(
 ) -> int:
     result = ContinuedFractionFactorization(bound, max_iterations, max_attempts).factor(number)
     if result.factor is None:
-        raise RuntimeError("continued-fraction method did not find a factor")
+        raise RuntimeError(f"continued-fraction method did not find a factor (status: {result.status})")
     return result.factor

@@ -6,7 +6,7 @@ from time import perf_counter
 from .factorization_algorithm import FactorizationAlgorithm, format_sequence
 from .factorization_common import (
     SmoothRelation, factor_base, factor_from_relations, factor_over_base, integer_ceil_sqrt,
-    primes_up_to,
+    is_probable_prime, primes_up_to,
 )
 
 
@@ -40,30 +40,53 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         started = perf_counter()
         if number % 2 == 0:
             return QuadraticSieveResult(number, 2, (2,), (0, 0), (), (), None, None, perf_counter() - started, "success")
+        if is_probable_prime(number):
+            return QuadraticSieveResult(number, None, (), (0, 0), (), (), None, None, perf_counter() - started, "prime")
         for prime in primes_up_to(self.bound):
             if 1 < prime < number and number % prime == 0:
                 return QuadraticSieveResult(number, prime, (prime,), (0, 0), (), (), None, None, perf_counter() - started, "success")
         root = integer_ceil_sqrt(number)
         if root * root == number:
             return QuadraticSieveResult(number, root, (), (root, root), (), (), root, root, perf_counter() - started, "success")
-        base = factor_base(number, self.bound)
+        current_bound = self.bound
+        base = factor_base(number, current_bound)
         relations: list[SmoothRelation] = []
-        target = len(base) + 8
         intervals: list[tuple[int, int]] = []
-        for attempt in range(self.max_attempts):
-            first_x = root + attempt * self.interval
+        first_x = root
+        # Treat max_attempts as the initial work budget. The factor base grows
+        # geometrically during that budget instead of returning an empty result
+        # just because the starting bound was too small.
+        growth_period = self.max_attempts
+        attempt = 0
+        while True:
             last_x = first_x + self.interval - 1
             intervals.append((first_x, last_x))
             for x in range(first_x, last_x + 1):
                 value = x * x - number
                 exponents = factor_over_base(value, base)
-                if exponents is not None:
-                    relations.append(SmoothRelation(x, value, tuple(exponents)))
-                    if len(relations) >= target:
-                        factor, s, t = factor_from_relations(number, base, relations)
-                        if factor is not None:
-                            return QuadraticSieveResult(number, factor, tuple(base), (root, x), tuple(intervals), tuple(relations), s, t, perf_counter() - started, "success")
-        return QuadraticSieveResult(number, None, tuple(base), (root, intervals[-1][1]), tuple(intervals), tuple(relations), None, None, perf_counter() - started, "attempt_limit")
+                if exponents is None:
+                    continue
+                relations.append(SmoothRelation(x, value, tuple(exponents)))
+                factor, s, t = factor_from_relations(number, base, relations)
+                if factor is not None:
+                    return QuadraticSieveResult(number, factor, tuple(base), (root, x), tuple(intervals), tuple(relations), s, t, perf_counter() - started, "success")
+            first_x = last_x + 1
+            attempt += 1
+            if attempt % growth_period == 0:
+                new_bound = current_bound * 2
+                new_base = factor_base(number, new_bound)
+                for prime in primes_up_to(new_bound):
+                    if 1 < prime < number and number % prime == 0:
+                        return QuadraticSieveResult(number, prime, (prime,), (root, first_x), tuple(intervals), tuple(relations), None, None, perf_counter() - started, "success")
+                if len(new_base) > len(base):
+                    extended: list[SmoothRelation] = []
+                    for relation in relations:
+                        exponents = factor_over_base(relation.value, new_base)
+                        if exponents is not None:
+                            extended.append(SmoothRelation(relation.left, relation.value, tuple(exponents)))
+                    relations = extended
+                    base = new_base
+                    current_bound = new_bound
 
     def print_report(self, result: QuadraticSieveResult) -> None:
         print("=" * 78)
@@ -123,5 +146,5 @@ def quadratic_sieve_factor(
 ) -> int:
     result = QuadraticSieve(bound, interval, max_attempts).factor(number)
     if result.factor is None:
-        raise RuntimeError("quadratic sieve did not find a factor")
+        raise RuntimeError(f"quadratic sieve did not find a factor (status: {result.status})")
     return result.factor
