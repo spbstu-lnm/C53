@@ -63,8 +63,9 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         all_relations: list[SmoothRelation] = []
         seen_relations: set[int] = set()
         attempt = 0
+        stage_work_budget = self.max_iterations * self.max_attempts * (self.max_attempts + 1) // 2
         progress_bar = create_progress_bar(
-            total=self.max_iterations,
+            total=stage_work_budget,
             desc="CFRAC",
             unit="conv",
             enabled=self.progress,
@@ -83,7 +84,6 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                     if 1 < prime < number and number % prime == 0:
                         return ContinuedFractionResult(number, prime, (prime,), tuple(attempt_bounds), (), (), None, None, perf_counter() - started, "success")
 
-                progress_bar.reset(total=iteration_limit)
                 progress_bar.set_description(
                     f"CFRAC | B={current_bound:,} | pass {pass_in_stage + 1}/{self.max_attempts}"
                 )
@@ -120,6 +120,10 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                 if factor is not None:
                     return ContinuedFractionResult(number, factor, tuple(base), tuple(attempt_bounds), tuple(convergent_samples), tuple(all_relations), s, t, perf_counter() - started, "success", convergents_examined)
                 attempt += 1
+                if pass_in_stage + 1 == self.max_attempts:
+                    # Start the next factor-base stage without resetting the
+                    # cumulative work count or elapsed-time estimate.
+                    progress_bar.add_budget(stage_work_budget)
         finally:
             progress_bar.close()
 
