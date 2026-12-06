@@ -68,7 +68,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         growth_period = self.max_attempts
         attempt = 0
         progress_bar = create_progress_bar(
-            total=self.interval,
+            total=self.interval * self.max_attempts,
             desc="Quadratic sieve",
             unit="value",
             enabled=self.progress,
@@ -78,7 +78,6 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
             while True:
                 last_x = first_x + self.interval - 1
                 intervals.append((first_x, last_x))
-                progress_bar.reset(total=self.interval)
                 progress_bar.set_description(f"Quadratic sieve | interval {attempt + 1}")
                 progress_bar.set_postfix(
                     B=current_bound,
@@ -106,6 +105,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                 first_x = last_x + 1
                 attempt += 1
                 if attempt % growth_period == 0:
+                    progress_bar.add_budget(self.interval * growth_period)
                     new_bound = current_bound * 2
                     new_base = factor_base(number, new_bound)
                     for prime in primes_up_to(new_bound):
