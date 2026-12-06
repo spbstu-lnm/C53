@@ -78,11 +78,18 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
             while True:
                 last_x = first_x + self.interval - 1
                 intervals.append((first_x, last_x))
-                progress_bar.set_description(f"Quadratic sieve | interval {attempt + 1}")
+                progress_bar.set_attempt(attempt + 1)
+                progress_bar.set_description(
+                    f"interval {attempt + 1}; B={current_bound}; "
+                    f"x={first_x}..{last_x}"
+                )
+                progress_bar.set_eta_work_remaining(None)
                 progress_bar.set_postfix(
                     B=current_bound,
-                    smooth=f"{len(relations)}/{len(base) + 8}",
-                    elapsed=f"{perf_counter() - started:.1f}s",
+                    intervals_done=attempt,
+                    smooth_relations=len(relations),
+                    target_relations=len(base) + 8,
+                    eta_model="linear smooth-value yield",
                 )
 
                 for x in range(first_x, last_x + 1):
@@ -93,10 +100,17 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                         continue
 
                     relations.append(SmoothRelation(x, value, tuple(exponents)))
+                    relations_needed = max(1, len(base) + 8 - len(relations))
+                    estimated_more = (
+                        relations_needed * progress_bar.n + len(relations) - 1
+                    ) // len(relations)
+                    progress_bar.set_eta_work_remaining(max(1, estimated_more))
                     progress_bar.set_postfix(
                         B=current_bound,
-                        smooth=f"{len(relations)}/{len(base) + 8}",
-                        elapsed=f"{perf_counter() - started:.1f}s",
+                        intervals_done=attempt,
+                        smooth_relations=len(relations),
+                        target_relations=len(base) + 8,
+                        x=x,
                     )
                     factor, s, t = factor_from_relations(number, base, relations)
                     if factor is not None:
@@ -120,6 +134,18 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                         relations = extended
                         base = new_base
                     current_bound = new_bound
+                    if relations:
+                        relations_needed = max(1, len(base) + 8 - len(relations))
+                        estimated_more = (
+                            relations_needed * max(1, progress_bar.n) + len(relations) - 1
+                        ) // len(relations)
+                        progress_bar.set_eta_work_remaining(max(1, estimated_more))
+                    progress_bar.set_postfix(
+                        B=current_bound,
+                        intervals_done=attempt,
+                        smooth_relations=len(relations),
+                        target_relations=len(base) + 8,
+                    )
         finally:
             progress_bar.close()
 
