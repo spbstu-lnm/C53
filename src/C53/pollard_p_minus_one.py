@@ -8,6 +8,7 @@ from .factorization_algorithm import FactorizationAlgorithm, format_sequence
 from .factorization_common import is_probable_prime, primes_up_to
 from .gcd import ExtendedEuclidAlgorithm
 from .pollard_rho import PollardRho
+from .progress import create_progress_bar
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         *,
         max_bound: int | None = None,
         growth: float = 2.0,
+        progress: bool | None = None,
     ):
         if bound < 2 or not bases or max_attempts < 1:
             raise ValueError("bound and max_attempts must be positive; bases must not be empty")
@@ -57,6 +59,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         self.max_attempts = max_attempts
         self.seed = seed
         self.growth = growth
+        self.progress = progress
 
     def factor(self, number: int) -> PollardPMinusOneResult:
         if number < 2:
@@ -78,61 +81,110 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         base_index = 0
         attempts_per_bound = max(3, min(12, self.max_attempts // 12 or 1))
         full_gcd_failures = 0
-        while True:
-            primes = primes_up_to(current_bound)
-            exponents = tuple(self._prime_power_exponent(current_bound, prime) for prime in primes)
-            stage_exponent = 1
-            for prime, exponent in zip(primes, exponents):
-                stage_exponent *= prime ** exponent
-            stage_attempts = 0
-            while stage_attempts < attempts_per_bound:
-                if base_index < len(configured):
-                    base = configured[base_index]
-                    base_index += 1
-                else:
-                    base = rng.randrange(2, number - 1)
-                    while base in used_bases:
+        progress_bar = create_progress_bar(
+            total=attempts_per_bound,
+            desc="Pollard p-1",
+            unit="base",
+            enabled=self.progress,
+        )
+
+        try:
+            while True:
+                primes = primes_up_to(current_bound)
+                exponents = tuple(self._prime_power_exponent(current_bound, prime) for prime in primes)
+                stage_exponent = 1
+                for prime, exponent in zip(primes, exponents):
+                    stage_exponent *= prime ** exponent
+
+                progress_bar.reset(total=attempts_per_bound)
+                progress_bar.set_description(f"Pollard p-1 | B={current_bound:,}")
+                stage_attempts = 0
+                while stage_attempts < attempts_per_bound:
+                    if base_index < len(configured):
+                        base = configured[base_index]
+                        base_index += 1
+                    else:
                         base = rng.randrange(2, number - 1)
-                used_bases.add(base)
-                attempt_started = perf_counter()
-                initial_divisor = ExtendedEuclidAlgorithm.get_gcd(base, number)
-                if 1 < initial_divisor < number:
-                    attempts.append(PollardPMinusOneAttempt(base, exponents, initial_divisor, initial_divisor, perf_counter() - attempt_started, current_bound))
-                    return PollardPMinusOneResult(number, initial_divisor, current_bound, tuple(primes), tuple(attempts), perf_counter() - started, "success")
-                value = pow(base, stage_exponent, number)
-                divisor = ExtendedEuclidAlgorithm.get_gcd(abs(value - 1), number)
-                attempts.append(PollardPMinusOneAttempt(base, exponents, initial_divisor, divisor, perf_counter() - attempt_started, current_bound))
-                stage_attempts += 1
-                if 1 < divisor < number:
-                    return PollardPMinusOneResult(number, divisor, current_bound, tuple(primes), tuple(attempts), perf_counter() - started, "success")
-                if divisor == number:
-                    full_gcd_failures += 1
-                else:
-                    full_gcd_failures = 0
-                if full_gcd_failures >= 3:
-                    # If several independent bases yield gcd == n, the current
-                    # stage-one exponent is likely smooth for both factors.
-                    # Increasing B cannot separate them, so switch to rho.
-                    fallback = PollardRho(
-                        max_iterations=100_000,
-                        max_attempts=self.max_attempts,
-                        seed=self.seed,
-                    ).factor(number)
-                    if fallback.factor is not None:
-                        return PollardPMinusOneResult(
-                            number,
-                            fallback.factor,
-                            current_bound,
-                            tuple(primes),
-                            tuple(attempts),
-                            perf_counter() - started,
-                            "success",
-                            "Pollard rho",
+                        while base in used_bases:
+                            base = rng.randrange(2, number - 1)
+                    used_bases.add(base)
+
+                    attempt_started = perf_counter()
+                    initial_divisor = ExtendedEuclidAlgorithm.get_gcd(base, number)
+                    if 1 < initial_divisor < number:
+                        attempts.append(
+                            PollardPMinusOneAttempt(
+                                base, exponents, initial_divisor, initial_divisor,
+                                perf_counter() - attempt_started, current_bound,
+                            )
                         )
-                    full_gcd_failures = 0
-            # max_bound is the first expansion ceiling, not a dead end:
-            # if stage one still fails, continue growing B in later rounds.
-            current_bound = min(self.max_bound, max(current_bound + 1, int(current_bound * self.growth))) if current_bound < self.max_bound else max(current_bound + 1, int(current_bound * self.growth))
+                        stage_attempts += 1
+                        progress_bar.update(1)
+                        return PollardPMinusOneResult(
+                            number, initial_divisor, current_bound, tuple(primes),
+                            tuple(attempts), perf_counter() - started, "success",
+                        )
+
+                    value = pow(base, stage_exponent, number)
+                    divisor = ExtendedEuclidAlgorithm.get_gcd(abs(value - 1), number)
+                    attempts.append(
+                        PollardPMinusOneAttempt(
+                            base, exponents, initial_divisor, divisor,
+                            perf_counter() - attempt_started, current_bound,
+                        )
+                    )
+                    stage_attempts += 1
+                    progress_bar.update(1)
+                    progress_bar.set_postfix(
+                        bases=len(attempts),
+                        full_gcds=full_gcd_failures,
+                        elapsed=f"{perf_counter() - started:.1f}s",
+                    )
+
+                    if 1 < divisor < number:
+                        return PollardPMinusOneResult(
+                            number, divisor, current_bound, tuple(primes),
+                            tuple(attempts), perf_counter() - started, "success",
+                        )
+
+                    if divisor == number:
+                        full_gcd_failures += 1
+                    else:
+                        full_gcd_failures = 0
+
+                    if full_gcd_failures >= 3:
+                        # If several independent bases yield gcd == n, the current
+                        # stage-one exponent is likely smooth for both factors.
+                        # Increasing B cannot separate them, so switch to rho.
+                        progress_bar.close()
+                        fallback = PollardRho(
+                            max_iterations=100_000,
+                            max_attempts=self.max_attempts,
+                            seed=self.seed,
+                            progress=self.progress,
+                        ).factor(number)
+                        if fallback.factor is not None:
+                            return PollardPMinusOneResult(
+                                number,
+                                fallback.factor,
+                                current_bound,
+                                tuple(primes),
+                                tuple(attempts),
+                                perf_counter() - started,
+                                "success",
+                                "Pollard rho",
+                            )
+                        full_gcd_failures = 0
+
+                # max_bound is the first expansion ceiling, not a dead end:
+                # if stage one still fails, continue growing B in later rounds.
+                current_bound = (
+                    min(self.max_bound, max(current_bound + 1, int(current_bound * self.growth)))
+                    if current_bound < self.max_bound
+                    else max(current_bound + 1, int(current_bound * self.growth))
+                )
+        finally:
+            progress_bar.close()
 
     def print_report(self, result: PollardPMinusOneResult) -> None:
         print("=" * 78)
