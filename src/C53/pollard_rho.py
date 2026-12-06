@@ -190,7 +190,7 @@ def _run_pollard_rho(
     attempts_in_round = 0
     per_attempt_iterations = max_iterations
     progress_bar = create_progress_bar(
-        total=per_attempt_iterations,
+        total=per_attempt_iterations * max_attempts,
         desc="Pollard rho",
         unit="iter",
         enabled=progress,
@@ -198,7 +198,6 @@ def _run_pollard_rho(
 
     try:
         while True:
-            progress_bar.reset(total=per_attempt_iterations)
             progress_bar.set_description(
                 f"Pollard rho | attempt {len(attempts) + 1}"
             )
@@ -243,6 +242,7 @@ def _run_pollard_rho(
             if attempts_in_round >= max_attempts:
                 attempts_in_round = 0
                 per_attempt_iterations *= 2
+                progress_bar.add_budget(per_attempt_iterations * max_attempts)
                 if func is None:
                     current_constant = rng.randrange(1, number - 1)
     except KeyboardInterrupt:
