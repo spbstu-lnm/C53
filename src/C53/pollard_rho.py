@@ -9,6 +9,7 @@ from time import perf_counter
 from .factorization_algorithm import FactorizationAlgorithm
 from .factorization_common import integer_ceil_sqrt, is_probable_prime
 from .gcd import ExtendedEuclidAlgorithm
+from .progress import create_progress_bar
 
 
 @dataclass
@@ -51,6 +52,7 @@ def _pollard_rho_attempt(
     constant: int,
     max_iterations: int,
     func: Callable[[int, int], int] | None = None,
+    progress_bar=None,
 ) -> RhoAttempt:
     """Run one Brent-cycle attempt with batched gcd calculations."""
     def f(value: int) -> int:
@@ -75,6 +77,8 @@ def _pollard_rho_attempt(
         if len(first_steps) < 5:
             first_steps.append(row)
         last_steps.append(row)
+        if progress_bar is not None:
+            progress_bar.update(1)
 
     try:
         while divisor == 1 and iterations < max_iterations:
@@ -142,6 +146,7 @@ def _run_pollard_rho(
     max_iterations: int = 2_000_000,
     max_attempts: int = 100,
     seed: int = 53,
+    progress: bool | None = None,
 ) -> PollardRhoResult:
     """Find a non-trivial divisor using Pollard's rho method.
 
@@ -184,14 +189,38 @@ def _run_pollard_rho(
     mapping = "custom func(x, n)" if func is not None else "f(x) = (x^2 + k) mod n"
     attempts_in_round = 0
     per_attempt_iterations = max_iterations
+    progress_bar = create_progress_bar(
+        total=per_attempt_iterations,
+        desc="Pollard rho",
+        unit="iter",
+        enabled=progress,
+    )
 
     try:
         while True:
+            progress_bar.reset(total=per_attempt_iterations)
+            progress_bar.set_description(
+                f"Pollard rho | attempt {len(attempts) + 1}"
+            )
+            progress_bar.set_postfix(
+                budget=per_attempt_iterations,
+                total_iterations=sum(item.iterations for item in attempts),
+            )
             attempt = _pollard_rho_attempt(
-                number, current_start, current_constant, per_attempt_iterations, func
+                number,
+                current_start,
+                current_constant,
+                per_attempt_iterations,
+                func,
+                progress_bar,
             )
             attempts.append(attempt)
             attempts_in_round += 1
+            progress_bar.set_postfix(
+                budget=per_attempt_iterations,
+                total_iterations=sum(item.iterations for item in attempts),
+                divisor=attempt.divisor,
+            )
 
             if 1 < attempt.divisor < number:
                 return PollardRhoResult(
@@ -220,6 +249,8 @@ def _run_pollard_rho(
         return PollardRhoResult(
             number, None, attempts, perf_counter() - total_started, "interrupted", mapping
         )
+    finally:
+        progress_bar.close()
 
 
 
@@ -235,6 +266,7 @@ class PollardRho(FactorizationAlgorithm[PollardRhoResult]):
         max_iterations: int = 2_000_000,
         max_attempts: int = 100,
         seed: int = 53,
+        progress: bool | None = None,
     ) -> None:
         self.func = func
         self.start = start
@@ -242,6 +274,7 @@ class PollardRho(FactorizationAlgorithm[PollardRhoResult]):
         self.max_iterations = max_iterations
         self.max_attempts = max_attempts
         self.seed = seed
+        self.progress = progress
 
     def factor(self, number: int) -> PollardRhoResult:
         return _run_pollard_rho(
@@ -252,6 +285,7 @@ class PollardRho(FactorizationAlgorithm[PollardRhoResult]):
             max_iterations=self.max_iterations,
             max_attempts=self.max_attempts,
             seed=self.seed,
+            progress=self.progress,
         )
 
     def print_report(self, result: PollardRhoResult) -> None:
@@ -267,6 +301,7 @@ def pollard_rho(
     max_iterations: int = 2_000_000,
     max_attempts: int = 100,
     seed: int = 53,
+    progress: bool | None = None,
 ) -> PollardRhoResult:
     """Compatibility wrapper for :class:`PollardRho`."""
     return PollardRho(
@@ -276,6 +311,7 @@ def pollard_rho(
         max_iterations=max_iterations,
         max_attempts=max_attempts,
         seed=seed,
+        progress=progress,
     ).factor(number)
 
 
@@ -288,6 +324,7 @@ def pollard_rho_factor(
     max_iterations: int = 2_000_000,
     max_attempts: int = 100,
     seed: int = 53,
+    progress: bool | None = None,
 ) -> int:
     """Return one non-trivial factor, or raise RuntimeError if none was found."""
     result = pollard_rho(
@@ -298,6 +335,7 @@ def pollard_rho_factor(
         max_iterations=max_iterations,
         max_attempts=max_attempts,
         seed=seed,
+        progress=progress,
     )
     if result.factor is None:
         raise RuntimeError(f"Pollard rho did not find a factor (status: {result.status})")
