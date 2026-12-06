@@ -86,7 +86,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                             extended.append(SmoothRelation(relation.left, relation.value, tuple(exponents)))
                     relations = extended
                     base = new_base
-                    current_bound = new_bound
+                current_bound = new_bound
 
     def print_report(self, result: QuadraticSieveResult) -> None:
         print("=" * 78)
