@@ -93,7 +93,9 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                 for prime, exponent in zip(primes, exponents):
                     stage_exponent *= prime ** exponent
 
-                progress_bar.set_description(f"Pollard p-1 | B={current_bound:,}")
+                progress_bar.set_description(
+                    f"B={current_bound:,}; batch={attempts_per_bound} bases"
+                )
                 stage_attempts = 0
                 while stage_attempts < attempts_per_bound:
                     if base_index < len(configured):
@@ -105,6 +107,8 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                         # otherwise leave the search stuck in the sampler.
                         base = rng.randrange(2, number - 1)
 
+                    progress_bar.set_attempt(len(attempts) + 1)
+                    progress_bar.set_eta_work_remaining(None)
                     attempt_started = perf_counter()
                     initial_divisor = ExtendedEuclidAlgorithm.get_gcd(base, number)
                     if 1 < initial_divisor < number:
@@ -132,9 +136,11 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                     stage_attempts += 1
                     progress_bar.update(1)
                     progress_bar.set_postfix(
+                        B=current_bound,
                         bases=len(attempts),
+                        batch_progress=f"{stage_attempts}/{attempts_per_bound}",
                         full_gcds=full_gcd_failures,
-                        elapsed=f"{perf_counter() - started:.1f}s",
+                        eta_model="unknown p-1 smoothness",
                     )
 
                     if 1 < divisor < number:
