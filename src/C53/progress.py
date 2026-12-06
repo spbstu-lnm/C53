@@ -120,7 +120,9 @@ class SearchProgress:
 
     def _format_clock(self, seconds: float) -> str:
         """Format a duration into a fixed-width HH:MM:SS field."""
-        seconds = max(0, min(int(seconds), 359_999))
+        seconds = max(0, int(seconds))
+        if seconds >= 360_000:
+            return ">99:59:59"
         hours, remainder = divmod(seconds, 3_600)
         minutes, seconds = divmod(remainder, 60)
         return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
@@ -145,7 +147,7 @@ class SearchProgress:
         attempt = min(self._attempt, 99_999_999)
         return (
             f"try {attempt:0{self._ATTEMPT_WIDTH}d} "
-            f"| T+{elapsed} | ETA~{eta:>8}"
+            f"| T+{elapsed:>9} | ETA~{eta:>9}"
         )
 
     def _refresh_status(self) -> None:
