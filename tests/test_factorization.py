@@ -62,10 +62,10 @@ class FactorizationTests(unittest.TestCase):
 
     def test_all_algorithms_implement_execution_interface(self) -> None:
         algorithms = (
-            PollardRho(max_iterations=10_000),
-            PollardPMinusOne(1_000),
-            QuadraticSieve(200, 10_000),
-            ContinuedFractionFactorization(100, 10_000),
+            PollardRho(max_iterations=10_000, progress=False),
+            PollardPMinusOne(1_000, progress=False),
+            QuadraticSieve(200, 10_000, progress=False),
+            ContinuedFractionFactorization(100, 10_000, progress=False),
         )
         for algorithm in algorithms:
             with self.subTest(algorithm=type(algorithm).__name__):
@@ -88,6 +88,17 @@ class FactorizationTests(unittest.TestCase):
         self.assertGreater(len(quadratic.intervals), 3)
         self.assert_valid_factor(number, cfrac.factor)
         self.assertGreater(len(cfrac.attempt_bounds), 3)
+
+    def test_progress_can_be_disabled_explicitly(self) -> None:
+        algorithms = (
+            PollardRho(max_iterations=10_000, progress=False),
+            PollardPMinusOne(100, progress=False),
+            QuadraticSieve(100, 500, progress=False),
+            ContinuedFractionFactorization(100, 10_000, progress=False),
+        )
+        for algorithm in algorithms:
+            with self.subTest(algorithm=type(algorithm).__name__):
+                self.assert_valid_factor(8051, algorithm.factor(8051).factor)
 
 
 if __name__ == "__main__":
