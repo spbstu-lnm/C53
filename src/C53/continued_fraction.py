@@ -84,13 +84,17 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                     if 1 < prime < number and number % prime == 0:
                         return ContinuedFractionResult(number, prime, (prime,), tuple(attempt_bounds), (), (), None, None, perf_counter() - started, "success")
 
+                progress_bar.set_attempt(attempt + 1)
                 progress_bar.set_description(
-                    f"CFRAC | B={current_bound:,} | pass {pass_in_stage + 1}/{self.max_attempts}"
+                    f"B={current_bound:,}; pass {pass_in_stage + 1}/{self.max_attempts}"
                 )
+                progress_bar.set_eta_work_remaining(None)
                 progress_bar.set_postfix(
-                    smooth=len(all_relations),
-                    total_convergents=convergents_examined,
-                    elapsed=f"{perf_counter() - started:.1f}s",
+                    B=current_bound,
+                    passes_done=attempt,
+                    smooth_relations=len(all_relations),
+                    convergents_total=convergents_examined,
+                    eta_model="linear smooth-relation yield",
                 )
                 base, convergents, relations, _, _, _, examined = self._run_attempt(
                     number, root, current_bound, iteration_limit, progress_bar
@@ -112,10 +116,21 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                         normalized_relations.append(SmoothRelation(relation.left, relation.value, tuple(exponents)))
                 all_relations = normalized_relations
                 factor, s, t = factor_from_relations(number, base, all_relations)
+                target_relations = len(base) + 8
+                if all_relations:
+                    relations_needed = max(1, target_relations - len(all_relations))
+                    estimated_more = (
+                        relations_needed * max(1, progress_bar.n) + len(all_relations) - 1
+                    ) // len(all_relations)
+                    progress_bar.set_eta_work_remaining(max(1, estimated_more))
+                else:
+                    progress_bar.set_eta_work_remaining(None)
                 progress_bar.set_postfix(
-                    smooth=len(all_relations),
-                    total_convergents=convergents_examined,
-                    elapsed=f"{perf_counter() - started:.1f}s",
+                    B=current_bound,
+                    passes_done=attempt,
+                    smooth_relations=len(all_relations),
+                    target_relations=target_relations,
+                    convergents_total=convergents_examined,
                 )
                 if factor is not None:
                     return ContinuedFractionResult(number, factor, tuple(base), tuple(attempt_bounds), tuple(convergent_samples), tuple(all_relations), s, t, perf_counter() - started, "success", convergents_examined)
