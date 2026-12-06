@@ -44,15 +44,13 @@ class FactorizationTests(unittest.TestCase):
                 self.assert_valid_factor(number, result.factor)
                 self.assertEqual(result.status, "success")
 
-    def test_p_minus_one_increases_bound_without_switching_algorithms(self) -> None:
-        number = 101 * 107
-        result = PollardPMinusOne(
-            2, bases=(2,), max_attempts=3, max_bound=16, progress=False
-        ).factor(number)
+    def test_p_minus_one_retunes_bound_without_switching_algorithms(self) -> None:
+        number = 8051
+        result = PollardPMinusOne(1_000, progress=False).factor(number)
 
         self.assert_valid_factor(number, result.factor)
-        self.assertGreater(result.bound, 2)
-        self.assertTrue(any(attempt.bound > 2 for attempt in result.attempts))
+        self.assertLess(result.bound, 1_000)
+        self.assertTrue(any(attempt.bound < 1_000 for attempt in result.attempts))
         self.assertFalse(hasattr(result, "fallback_method"))
 
     def test_probable_prime_inputs_do_not_enter_retry_loops(self) -> None:
