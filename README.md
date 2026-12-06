@@ -43,11 +43,12 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
   `tqdm` automatically detect whether the output is interactive.
 
 The algorithms adapt their work while searching: rho changes its polynomial
-and doubles the iteration budget; p-1 tries new bases and adjusts its stage-one bound (increasing it after gcd = 1 and backing it
-off after repeated gcd = n results; it does not switch to rho); the quadratic sieve expands its factor base
+and doubles the iteration budget; p-1 tries new bases and adjusts its stage-one
+bound (increasing it after gcd = 1 and backing it off after repeated gcd = n
+results; it does not switch to rho); the quadratic sieve expands its factor base
 as it scans additional intervals; CFRAC increases its convergent budget and then
-its factor-base bound. The search
-continues until a factor is found or the user interrupts it. Prime inputs are
+its factor-base bound. The search continues until a factor is found or the user
+interrupts it. Prime inputs are
 identified first using Miller-Rabin tests. For integers above 64 bits this is
 a probable-prime test, not a formal primality proof.
 
