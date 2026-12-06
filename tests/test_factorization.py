@@ -126,6 +126,8 @@ class FactorizationTests(unittest.TestCase):
                 progress.update(1)
                 status_after = progress._status_text()
             self.assertEqual(len(status_before), len(status_after))
+            self.assertIn("try 00000001", status_after)
+            self.assertIn("ETA~", status_after)
             self.assertIn("work_total=1", output.getvalue())
             self.assertIn("budget=100", output.getvalue())
             self.assertIn("divisor=1", output.getvalue())
