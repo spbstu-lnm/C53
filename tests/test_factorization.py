@@ -8,6 +8,7 @@ from C53.continued_fraction import ContinuedFractionFactorization
 from C53.factorization_algorithm import FactorizationAlgorithm
 from C53.pollard_p_minus_one import PollardPMinusOne
 from C53.pollard_rho import PollardRho, pollard_rho
+from C53.progress import create_progress_bar
 from C53.quadratic_sieve import QuadraticSieve
 
 
@@ -43,10 +44,16 @@ class FactorizationTests(unittest.TestCase):
                 self.assert_valid_factor(number, result.factor)
                 self.assertEqual(result.status, "success")
 
-    def test_p_minus_one_falls_back_when_stage_one_is_saturated(self) -> None:
-        result = PollardPMinusOne(1_000).factor(8051)
-        self.assert_valid_factor(8051, result.factor)
-        self.assertEqual(result.fallback_method, "Pollard rho")
+    def test_p_minus_one_increases_bound_without_switching_algorithms(self) -> None:
+        number = 101 * 107
+        result = PollardPMinusOne(
+            2, bases=(2,), max_attempts=3, max_bound=16, progress=False
+        ).factor(number)
+
+        self.assert_valid_factor(number, result.factor)
+        self.assertGreater(result.bound, 2)
+        self.assertTrue(any(attempt.bound > 2 for attempt in result.attempts))
+        self.assertFalse(hasattr(result, "fallback_method"))
 
     def test_probable_prime_inputs_do_not_enter_retry_loops(self) -> None:
         prime = 101
@@ -88,6 +95,19 @@ class FactorizationTests(unittest.TestCase):
         self.assertGreater(len(quadratic.intervals), 3)
         self.assert_valid_factor(number, cfrac.factor)
         self.assertGreater(len(cfrac.attempt_bounds), 3)
+
+    def test_progress_budget_and_work_are_cumulative(self) -> None:
+        progress = create_progress_bar(
+            total=2, desc="test", unit="step", enabled=False
+        )
+        try:
+            progress.update(2)
+            progress.add_budget(3)
+            progress.update(1)
+            self.assertEqual(progress.n, 3)
+            self.assertEqual(progress.total, 5)
+        finally:
+            progress.close()
 
     def test_progress_can_be_disabled_explicitly(self) -> None:
         algorithms = (
