@@ -8,6 +8,7 @@ from .factorization_common import (
     SmoothRelation, factor_base, factor_from_relations, factor_over_base, integer_ceil_sqrt,
     is_probable_prime, primes_up_to,
 )
+from .progress import create_progress_bar
 
 
 @dataclass(frozen=True)
@@ -27,12 +28,20 @@ class QuadraticSieveResult:
 class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
     """Factor a number using x² - n values and GF(2) elimination."""
 
-    def __init__(self, bound: int = 100, interval: int = 20_000, max_attempts: int = 100):
+    def __init__(
+        self,
+        bound: int = 100,
+        interval: int = 20_000,
+        max_attempts: int = 100,
+        *,
+        progress: bool | None = None,
+    ):
         if bound < 2 or interval < 1 or max_attempts < 1:
             raise ValueError("bound, interval and max_attempts must be positive")
         self.bound = bound
         self.interval = interval
         self.max_attempts = max_attempts
+        self.progress = progress
 
     def factor(self, number: int) -> QuadraticSieveResult:
         if number < 2:
@@ -48,45 +57,71 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         root = integer_ceil_sqrt(number)
         if root * root == number:
             return QuadraticSieveResult(number, root, (), (root, root), (), (), root, root, perf_counter() - started, "success")
+
         current_bound = self.bound
         base = factor_base(number, current_bound)
         relations: list[SmoothRelation] = []
         intervals: list[tuple[int, int]] = []
         first_x = root
         # Treat max_attempts as the initial work budget. The factor base grows
-        # geometrically during that budget instead of returning an empty result
-        # just because the starting bound was too small.
+        # geometrically during that budget instead of returning an empty result.
         growth_period = self.max_attempts
         attempt = 0
-        while True:
-            last_x = first_x + self.interval - 1
-            intervals.append((first_x, last_x))
-            for x in range(first_x, last_x + 1):
-                value = x * x - number
-                exponents = factor_over_base(value, base)
-                if exponents is None:
-                    continue
-                relations.append(SmoothRelation(x, value, tuple(exponents)))
-                factor, s, t = factor_from_relations(number, base, relations)
-                if factor is not None:
-                    return QuadraticSieveResult(number, factor, tuple(base), (root, x), tuple(intervals), tuple(relations), s, t, perf_counter() - started, "success")
-            first_x = last_x + 1
-            attempt += 1
-            if attempt % growth_period == 0:
-                new_bound = current_bound * 2
-                new_base = factor_base(number, new_bound)
-                for prime in primes_up_to(new_bound):
-                    if 1 < prime < number and number % prime == 0:
-                        return QuadraticSieveResult(number, prime, (prime,), (root, first_x), tuple(intervals), tuple(relations), None, None, perf_counter() - started, "success")
-                if len(new_base) > len(base):
-                    extended: list[SmoothRelation] = []
-                    for relation in relations:
-                        exponents = factor_over_base(relation.value, new_base)
-                        if exponents is not None:
-                            extended.append(SmoothRelation(relation.left, relation.value, tuple(exponents)))
-                    relations = extended
-                    base = new_base
-                current_bound = new_bound
+        progress_bar = create_progress_bar(
+            total=self.interval,
+            desc="Quadratic sieve",
+            unit="value",
+            enabled=self.progress,
+        )
+
+        try:
+            while True:
+                last_x = first_x + self.interval - 1
+                intervals.append((first_x, last_x))
+                progress_bar.reset(total=self.interval)
+                progress_bar.set_description(f"Quadratic sieve | interval {attempt + 1}")
+                progress_bar.set_postfix(
+                    B=current_bound,
+                    smooth=f"{len(relations)}/{len(base) + 8}",
+                    elapsed=f"{perf_counter() - started:.1f}s",
+                )
+
+                for x in range(first_x, last_x + 1):
+                    value = x * x - number
+                    exponents = factor_over_base(value, base)
+                    progress_bar.update(1)
+                    if exponents is None:
+                        continue
+
+                    relations.append(SmoothRelation(x, value, tuple(exponents)))
+                    progress_bar.set_postfix(
+                        B=current_bound,
+                        smooth=f"{len(relations)}/{len(base) + 8}",
+                        elapsed=f"{perf_counter() - started:.1f}s",
+                    )
+                    factor, s, t = factor_from_relations(number, base, relations)
+                    if factor is not None:
+                        return QuadraticSieveResult(number, factor, tuple(base), (root, x), tuple(intervals), tuple(relations), s, t, perf_counter() - started, "success")
+
+                first_x = last_x + 1
+                attempt += 1
+                if attempt % growth_period == 0:
+                    new_bound = current_bound * 2
+                    new_base = factor_base(number, new_bound)
+                    for prime in primes_up_to(new_bound):
+                        if 1 < prime < number and number % prime == 0:
+                            return QuadraticSieveResult(number, prime, (prime,), (root, first_x), tuple(intervals), tuple(relations), None, None, perf_counter() - started, "success")
+                    if len(new_base) > len(base):
+                        extended: list[SmoothRelation] = []
+                        for relation in relations:
+                            exponents = factor_over_base(relation.value, new_base)
+                            if exponents is not None:
+                                extended.append(SmoothRelation(relation.left, relation.value, tuple(exponents)))
+                        relations = extended
+                        base = new_base
+                    current_bound = new_bound
+        finally:
+            progress_bar.close()
 
     def print_report(self, result: QuadraticSieveResult) -> None:
         print("=" * 78)
