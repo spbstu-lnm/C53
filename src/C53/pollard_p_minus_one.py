@@ -155,17 +155,26 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                         progress_bar.set_postfix(
                             bases=len(attempts),
                             full_gcds=full_gcd_failures,
-                            action="increase B",
+                            action="decrease B",
                         )
                         break
 
                 # max_bound is the first expansion ceiling, not a dead end:
                 # if stage one still fails, continue growing B in later rounds.
-                current_bound = (
-                    min(self.max_bound, max(current_bound + 1, int(current_bound * self.growth)))
-                    if current_bound < self.max_bound
-                    else max(current_bound + 1, int(current_bound * self.growth))
-                )
+                if full_gcd_failures >= 3:
+                    # If both factors repeatedly divide the stage-one result,
+                    # back off B to search for a bound that smooths only one p-1.
+                    next_bound = max(2, int(current_bound * 0.75))
+                    if next_bound == current_bound:
+                        next_bound = max(current_bound + 1, int(current_bound * self.growth))
+                else:
+                    # gcd == 1 indicates that a larger smoothness bound may help.
+                    next_bound = (
+                        min(self.max_bound, max(current_bound + 1, int(current_bound * self.growth)))
+                        if current_bound < self.max_bound
+                        else max(current_bound + 1, int(current_bound * self.growth))
+                    )
+                current_bound = next_bound
                 progress_bar.add_budget(attempts_per_bound)
                 full_gcd_failures = 0
         finally:
