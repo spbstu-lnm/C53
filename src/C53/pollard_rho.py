@@ -189,21 +189,24 @@ def _run_pollard_rho(
     mapping = "custom func(x, n)" if func is not None else "f(x) = (x^2 + k) mod n"
     attempts_in_round = 0
     per_attempt_iterations = max_iterations
+    expected_iterations = integer_ceil_sqrt(integer_ceil_sqrt(number))
     progress_bar = create_progress_bar(
         total=per_attempt_iterations * max_attempts,
         desc="Pollard rho",
         unit="iter",
         enabled=progress,
     )
+    progress_bar.set_eta_work_remaining(expected_iterations)
 
     try:
         while True:
-            progress_bar.set_description(
-                f"Pollard rho | attempt {len(attempts) + 1}"
-            )
+            current_attempt = len(attempts) + 1
+            progress_bar.set_attempt(current_attempt)
+            progress_bar.set_description(f"attempt {current_attempt}")
             progress_bar.set_postfix(
                 budget=per_attempt_iterations,
                 total_iterations=sum(item.iterations for item in attempts),
+                eta_model="balanced semiprime O(n^1/4)",
             )
             attempt = _pollard_rho_attempt(
                 number,
