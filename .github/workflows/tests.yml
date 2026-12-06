@@ -15,4 +15,13 @@ jobs:
         with:
           python-version: "3.11"
       - name: Run unit tests
-        run: PYTHONPATH=src python -u -m unittest discover -s tests -v
+        run: |
+          PYTHONPATH=src python -u - <<'PY'
+          import faulthandler
+          import unittest
+
+          faulthandler.dump_traceback_later(30, repeat=True)
+          suite = unittest.defaultTestLoader.discover("tests")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(not result.wasSuccessful())
+          PY
