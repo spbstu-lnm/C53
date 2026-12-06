@@ -175,7 +175,7 @@ class SearchProgress:
             **self._metrics,
         }
         summary = " | ".join(f"{key}={value}" for key, value in details.items())
-        print(f"[progress] {summary}", file=sys.stdout, flush=True)
+        print(f"\n[progress] {summary}", file=sys.stdout, flush=True)
         self._last_detail_at = now
 
     def close(self) -> None:
