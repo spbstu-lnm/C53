@@ -30,14 +30,17 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
   or the CFRAC iteration budget, depending on the selected method.
 - `--attempts` controls how often a method retries before increasing its
   parameters. It is not a hard stop condition.
-- A single live `tqdm` progress bar spans the complete search. Its completed
-  work count and elapsed time are cumulative across rho attempts, p-1 bases,
-  sieve intervals and CFRAC passes; the bar is extended when another adaptive
-  work window is scheduled instead of being reset.
-- The displayed ETA estimates the end of the currently scheduled parameter-
-  retuning window (for example, the next rho budget increase or p-1 bound
-  increase). It is not a guaranteed estimate of factorisation completion:
-  adaptive searches have no known finite total workload.
+- A single live `tqdm` status line spans the complete search. It shows a
+  fixed-width attempt counter, cumulative elapsed time, the global work bar
+  and a heuristic ETA to a factor. Its layout does not change as counters grow.
+- Detailed values such as `work_total`, `budget`, the current bound, divisor
+  and smooth-relation count are printed separately to stdout every five seconds.
+  They do not update the status line.
+- Pollard rho estimates work using the balanced-semiprime heuristic
+  `O(n^(1/4))`. The quadratic sieve and CFRAC extrapolate from the observed
+  smooth-relation rate. Pollard p-1 displays `n/a` until a defensible estimate
+  is available because its runtime depends strongly on the unknown factor
+  smoothness. These are heuristics, not completion guarantees.
 - `--no-progress` disables the progress bar. Library users can pass
   `progress=False` to an algorithm constructor; the default `None` lets
   `tqdm` automatically detect whether the output is interactive.
