@@ -92,7 +92,7 @@ class SearchProgress:
         else:
             self._bar.total += amount
         self._bar.refresh()
-        self._emit_details(force=True)
+        self._emit_details()
 
     def set_description(self, description: str) -> None:
         """Update the detailed stage label without changing the status-line width."""
