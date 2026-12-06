@@ -27,6 +27,7 @@ class SearchProgress:
         self._started_at = perf_counter()
         self._last_postfix_update = self._started_at
         self._metrics: dict[str, object] = {}
+        self._work_done = 0
         disable = None if enabled is None else not enabled
         self._bar = tqdm(
             total=total,
@@ -47,7 +48,7 @@ class SearchProgress:
     @property
     def n(self) -> int:
         """Return the number of work units completed across all stages."""
-        return self._bar.n
+        return self._work_done
 
     @property
     def total(self) -> int | None:
@@ -56,6 +57,7 @@ class SearchProgress:
 
     def update(self, amount: int = 1) -> None:
         """Record completed work without resetting earlier stages."""
+        self._work_done += amount
         self._bar.update(amount)
         now = perf_counter()
         if now - self._last_postfix_update >= self._POSTFIX_INTERVAL:
@@ -69,7 +71,7 @@ class SearchProgress:
         if amount == 0:
             return
         if self._bar.total is None:
-            self._bar.total = self._bar.n + amount
+            self._bar.total = self._work_done + amount
         else:
             self._bar.total += amount
         self._bar.refresh()
@@ -87,7 +89,7 @@ class SearchProgress:
         current = perf_counter() if now is None else now
         elapsed = current - self._started_at
         postfix = {
-            "work_total": f"{self._bar.n:,}",
+            "work_total": f"{self._work_done:,}",
             "elapsed_total": f"{elapsed:.1f}s",
             **self._metrics,
         }
