@@ -178,8 +178,12 @@ def quadratic_sieve_factor(
     bound: int = 100,
     interval: int = 20_000,
     max_attempts: int = 100,
+    *,
+    progress: bool | None = None,
 ) -> int:
-    result = QuadraticSieve(bound, interval, max_attempts).factor(number)
+    result = QuadraticSieve(
+        bound, interval, max_attempts, progress=progress
+    ).factor(number)
     if result.factor is None:
         raise RuntimeError(f"quadratic sieve did not find a factor (status: {result.status})")
     return result.factor
