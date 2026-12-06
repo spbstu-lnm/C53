@@ -218,8 +218,16 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         return exponent
 
 
-def pollard_p_minus_one_factor(number: int, bound: int = 10_000, max_attempts: int = 100) -> int:
-    result = PollardPMinusOne(bound, max_attempts=max_attempts).factor(number)
+def pollard_p_minus_one_factor(
+    number: int,
+    bound: int = 10_000,
+    max_attempts: int = 100,
+    *,
+    progress: bool | None = None,
+) -> int:
+    result = PollardPMinusOne(
+        bound, max_attempts=max_attempts, progress=progress
+    ).factor(number)
     if result.factor is None:
         raise RuntimeError(f"Pollard p-1 did not find a factor (status: {result.status})")
     return result.factor
