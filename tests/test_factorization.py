@@ -107,6 +107,33 @@ class FactorizationTests(unittest.TestCase):
         finally:
             progress.close()
 
+    def test_progress_separates_fixed_status_from_periodic_details(self) -> None:
+        output = StringIO()
+        progress = create_progress_bar(
+            total=10,
+            desc="Pollard rho",
+            unit="iter",
+            enabled=True,
+            detail_interval=0,
+        )
+        try:
+            status_before = progress._status_text()
+            with redirect_stdout(output):
+                progress.set_attempt(1)
+                progress.set_description("attempt 1; B=1000")
+                progress.set_eta_work_remaining(25)
+                progress.set_postfix(budget=100, divisor=1)
+                progress.update(1)
+                status_after = progress._status_text()
+            self.assertEqual(len(status_before), len(status_after))
+            self.assertIn("work_total=1", output.getvalue())
+            self.assertIn("budget=100", output.getvalue())
+            self.assertIn("divisor=1", output.getvalue())
+            self.assertNotIn("budget=", status_after)
+            self.assertNotIn("divisor=", status_after)
+        finally:
+            progress.close()
+
     def test_progress_can_be_disabled_explicitly(self) -> None:
         algorithms = (
             PollardRho(max_iterations=10_000, progress=False),
