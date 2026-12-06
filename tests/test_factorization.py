@@ -43,6 +43,11 @@ class FactorizationTests(unittest.TestCase):
                 self.assert_valid_factor(number, result.factor)
                 self.assertEqual(result.status, "success")
 
+    def test_p_minus_one_falls_back_when_stage_one_is_saturated(self) -> None:
+        result = PollardPMinusOne(1_000).factor(8051)
+        self.assert_valid_factor(8051, result.factor)
+        self.assertEqual(result.fallback_method, "Pollard rho")
+
     def test_probable_prime_inputs_do_not_enter_retry_loops(self) -> None:
         prime = 101
         algorithms = (
