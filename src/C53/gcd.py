@@ -1,5 +1,7 @@
 """implements algorithms for finding Greatest Common Divisor (GCD)."""
 
+from __future__ import annotations
+
 
 from dataclasses import dataclass
 
