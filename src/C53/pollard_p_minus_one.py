@@ -7,6 +7,7 @@ from time import perf_counter
 from .factorization_algorithm import FactorizationAlgorithm, format_sequence
 from .factorization_common import is_probable_prime, primes_up_to
 from .gcd import ExtendedEuclidAlgorithm
+from .pollard_rho import PollardRho
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ class PollardPMinusOneResult:
     attempts: tuple[PollardPMinusOneAttempt, ...]
     elapsed: float
     status: str
+    fallback_method: str | None = None
 
 
 class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
@@ -75,6 +77,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         current_bound = self.bound
         base_index = 0
         attempts_per_bound = max(3, min(12, self.max_attempts // 12 or 1))
+        full_gcd_failures = 0
         while True:
             primes = primes_up_to(current_bound)
             exponents = tuple(self._prime_power_exponent(current_bound, prime) for prime in primes)
@@ -102,6 +105,31 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                 stage_attempts += 1
                 if 1 < divisor < number:
                     return PollardPMinusOneResult(number, divisor, current_bound, tuple(primes), tuple(attempts), perf_counter() - started, "success")
+                if divisor == number:
+                    full_gcd_failures += 1
+                else:
+                    full_gcd_failures = 0
+                if full_gcd_failures >= 3:
+                    # If several independent bases yield gcd == n, the current
+                    # stage-one exponent is likely smooth for both factors.
+                    # Increasing B cannot separate them, so switch to rho.
+                    fallback = PollardRho(
+                        max_iterations=100_000,
+                        max_attempts=self.max_attempts,
+                        seed=self.seed,
+                    ).factor(number)
+                    if fallback.factor is not None:
+                        return PollardPMinusOneResult(
+                            number,
+                            fallback.factor,
+                            current_bound,
+                            tuple(primes),
+                            tuple(attempts),
+                            perf_counter() - started,
+                            "success",
+                            "Pollard rho",
+                        )
+                    full_gcd_failures = 0
             # max_bound is the first expansion ceiling, not a dead end:
             # if stage one still fails, continue growing B in later rounds.
             current_bound = min(self.max_bound, max(current_bound + 1, int(current_bound * self.growth))) if current_bound < self.max_bound else max(current_bound + 1, int(current_bound * self.growth))
@@ -112,6 +140,8 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         print(f"n = {result.number}")
         print(f"Final factor base B ({len(result.factor_base)} elements): {format_sequence(result.factor_base)}")
         print(f"Bounds visited: {tuple(sorted({attempt.bound for attempt in result.attempts}))}")
+        if result.fallback_method:
+            print(f"Fallback method: {result.fallback_method}")
         print("Iteration: d0 = gcd(a, n); a <- a^(p_i^l_i) mod n; d = gcd(a - 1, n)")
         for index, attempt in enumerate(result.attempts, 1):
             print(f"Attempt {index}: B = {attempt.bound}, a = {attempt.base}, gcd(a, n) = {attempt.initial_divisor}, gcd(a - 1, n) = {attempt.divisor}, time = {attempt.elapsed:.6f} s")
