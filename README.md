@@ -30,18 +30,23 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
   or the CFRAC iteration budget, depending on the selected method.
 - `--attempts` controls how often a method retries before increasing its
   parameters. It is not a hard stop condition.
-- A live `tqdm` progress bar is shown in interactive terminals. It displays
-  the current stage's elapsed time, speed and ETA, together with algorithm
-  metrics such as the current factor-base bound, iteration budget, interval or
-  number of smooth relations.
+- A single live `tqdm` progress bar spans the complete search. Its completed
+  work count and elapsed time are cumulative across rho attempts, p-1 bases,
+  sieve intervals and CFRAC passes; the bar is extended when another adaptive
+  work window is scheduled instead of being reset.
+- The displayed ETA estimates the end of the currently scheduled parameter-
+  retuning window (for example, the next rho budget increase or p-1 bound
+  increase). It is not a guaranteed estimate of factorisation completion:
+  adaptive searches have no known finite total workload.
 - `--no-progress` disables the progress bar. Library users can pass
   `progress=False` to an algorithm constructor; the default `None` lets
   `tqdm` automatically detect whether the output is interactive.
 
 The algorithms adapt their work while searching: rho changes its polynomial
-and doubles the iteration budget; p-1 increases its factor-base bound; the
-quadratic sieve expands its factor base as it scans additional intervals; CFRAC
-increases its convergent budget and then its factor-base bound. The search
+and doubles the iteration budget; p-1 tries new bases and increases its stage-one
+bound (it does not switch to rho); the quadratic sieve expands its factor base
+as it scans additional intervals; CFRAC increases its convergent budget and then
+its factor-base bound. The search
 continues until a factor is found or the user interrupts it. Prime inputs are
 identified first using Miller-Rabin tests. For integers above 64 bits this is
 a probable-prime test, not a formal primality proof.
