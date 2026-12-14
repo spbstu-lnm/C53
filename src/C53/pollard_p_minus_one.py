@@ -33,6 +33,7 @@ class PollardPMinusOneResult:
     initial_bound: int = 0
     bounds_visited: tuple[int, ...] = ()
     attempts_per_bound: int = 0
+    bound_changes: tuple[tuple[int, int, str], ...] = ()
 
 
 class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
@@ -83,6 +84,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         current_bound = self.bound
         current_primes: list[int] = []
         bounds_visited: list[int] = []
+        bound_changes: list[tuple[int, int, str]] = []
         base_index = 0
         attempts_per_bound = max(3, min(12, self.max_attempts // 12 or 1))
         full_gcd_failures = 0
@@ -144,6 +146,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                         return self._result(
                             number, initial_divisor, current_bound, current_primes,
                             attempts, started, "success", bounds_visited, attempts_per_bound,
+                            bound_changes,
                         )
 
                     value = pow(base, stage_exponent, number)
@@ -169,6 +172,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                         return self._result(
                             number, divisor, current_bound, current_primes,
                             attempts, started, "success", bounds_visited, attempts_per_bound,
+                            bound_changes,
                         )
 
                     if divisor == number:
@@ -184,12 +188,14 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                         )
                         break
 
+                previous_bound = current_bound
                 if full_gcd_failures >= 3:
                     # Repeated gcd == n suggests both p-1 values are smooth
                     # under this exponent. Back off and try a separating bound.
                     next_bound = max(2, int(current_bound * 0.75))
                     if next_bound == current_bound:
                         next_bound = max(current_bound + 1, int(current_bound * self.growth))
+                    reason = "decreased after three consecutive gcd(a^M-1,n)=n results"
                 else:
                     # gcd == 1: a larger smoothness bound may be needed.
                     next_bound = (
@@ -197,7 +203,9 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                         if current_bound < self.max_bound
                         else max(current_bound + 1, int(current_bound * self.growth))
                     )
+                    reason = "increased after a batch without a non-trivial gcd"
                 current_bound = next_bound
+                bound_changes.append((previous_bound, current_bound, reason))
                 progress_bar.add_budget(attempts_per_bound)
                 full_gcd_failures = 0
         except KeyboardInterrupt:
@@ -216,6 +224,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             return self._result(
                 number, None, current_bound, current_primes, attempts,
                 started, "interrupted", bounds_visited, attempts_per_bound,
+                bound_changes,
             )
         finally:
             progress_bar.close()
@@ -231,6 +240,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         status: str,
         bounds_visited: list[int] | tuple[int, ...],
         attempts_per_bound: int = 0,
+        bound_changes: list[tuple[int, int, str]] | tuple[tuple[int, int, str], ...] = (),
     ) -> PollardPMinusOneResult:
         return PollardPMinusOneResult(
             number=number,
@@ -243,6 +253,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             initial_bound=bound if not bounds_visited else bounds_visited[0],
             bounds_visited=tuple(bounds_visited),
             attempts_per_bound=attempts_per_bound,
+            bound_changes=tuple(bound_changes),
         )
 
     def print_report(self, result: PollardPMinusOneResult) -> None:
@@ -251,8 +262,15 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         print(f"n = {result.number}")
         print(f"Initial bound B: {result.initial_bound}")
         print(f"Bounds visited: {result.bounds_visited}")
+        for previous, current, reason in result.bound_changes:
+            print(f"Bound change: {previous} -> {current}; reason: {reason}.")
         print(f"Final factor base B={result.bound} ({len(result.factor_base)} primes): "
               f"{format_sequence(result.factor_base)}")
+        final_exponents = tuple(
+            (prime, self._prime_power_exponent(result.bound, prime))
+            for prime in result.factor_base
+        )
+        print(f"Final-stage l_i (prime:exponent): {format_sequence(final_exponents)}")
         print("Stage-one exponent: M(B) = product(p_i ** l_i), "
               "where l_i = floor(log_p_i(B)).")
         print("Base-selection changes: gcd = 1 -> increase B; repeated gcd = n -> "
