@@ -1,6 +1,7 @@
 """Common interface for factorisation algorithms and their reports."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from typing import Generic, TypeVar
 
 
@@ -41,11 +42,40 @@ def format_value(value: object) -> str:
 
 def format_sequence(values: tuple[object, ...] | list[object], limit: int = 10) -> str:
     """Format a report sequence, abbreviating long traces predictably."""
-
     if len(values) <= limit:
         return format_value(tuple(values))
-
     return f"{format_value(tuple(values[:5]))} ... {format_value(tuple(values[-5:]))} (total: {len(values)})"
+
+
+def format_factor_base_history(
+    history: tuple[tuple[int, int, int | None], ...],
+    base_factory: Callable[[int], list[int]],
+) -> str:
+    """Format compact factor-base history for a method report."""
+    if not history:
+        return "Factor-base history: unavailable."
+
+    lines = ["Factor-base history:"]
+    for index, (bound, count, last) in enumerate(history):
+        label = "initial" if index == 0 else "updated"
+        if count <= 20:
+            base = format_sequence(base_factory(bound), limit=20)
+            lines.append(f"{label} base at B={bound}: {base}")
+        else:
+            lines.append(f"{label} base at B={bound}: {count} elements; last={last}")
+    return "\n".join(lines)
+
+
+def estimate_smooth_relation_eta(
+    elapsed: float,
+    relation_count: int,
+    target_count: int,
+) -> float | None:
+    """Estimate time to collect more smooth relations from the observed rate."""
+    if elapsed <= 0 or relation_count <= 0:
+        return None
+    remaining = max(1, target_count - relation_count)
+    return remaining * elapsed / relation_count
 
 
 class FactorizationAlgorithm(ABC, Generic[ResultT]):

@@ -3,7 +3,10 @@
 from dataclasses import dataclass
 from time import perf_counter
 
-from .factorization_algorithm import FactorizationAlgorithm, format_integer, format_sequence
+from .factorization_algorithm import (
+    FactorizationAlgorithm, estimate_smooth_relation_eta,
+    format_factor_base_history, format_integer,
+)
 from .factorization_common import (
     SmoothRelation, factor_base, factor_from_relations, factor_over_base, integer_sqrt,
     is_probable_prime, primes_up_to,
@@ -229,7 +232,8 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         int | None, int | None, int | None, int, bool, bool
     ]:
         base = base if base is not None else factor_base(number, bound)
-        known_relation_lefts = known_relation_lefts or set()
+        if known_relation_lefts is None:
+            known_relation_lefts = set()
         relations: list[SmoothRelation] = []
         convergents: list[tuple[int, int]] = []
         convergents_examined = 0
@@ -297,10 +301,10 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         print("CONTINUED FRACTION FACTORISATION")
         print(f"n = {format_integer(result.number)}")
         print(f"Factor-base bounds tried: {result.attempt_bounds}")
-        self._print_base_history(result)
-        print("Factor-base rule: include -1, prime 2, and odd primes q with "
-              "Jacobi(n/q)=1; exclude primes q dividing n and primes with "
-              "Jacobi(n/q)=-1.")
+        print(format_factor_base_history(
+            result.base_history,
+            lambda bound: factor_base(result.number, bound),
+        ))
         examined = result.convergents_examined or len(result.convergents)
         print(f"Convergents examined: {examined}; smooth relations retained: {len(result.relations)}")
         print("P_i | P_i^2 mod n | smooth representative P_i^2 - n*Q_i^2 | exponent vector")
@@ -312,8 +316,7 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
             )
         if len(result.relations) > 5:
             print("... (showing the first 5 smooth relations)")
-        print("Linear dependencies: in-house incremental Gaussian elimination over GF(2) "
-              "(factorization_common.dependency_masks).")
+        print("Dependencies: GF(2).")
         print(f"s = {format_integer(result.s) if result.s is not None else None}")
         print(f"t = {format_integer(result.t) if result.t is not None else None}")
         print(f"Status: {result.status}")
@@ -322,58 +325,28 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
             print(f"Factorization: {format_integer(result.number)} = "
                   f"{format_integer(result.factor)} * "
                   f"{format_integer(result.number // result.factor)}")
-            if result.s is None:
-                print("Conclusion: a divisor was found during the preliminary trial division.")
-            else:
-                print("Conclusion: gcd(s-t, n) or gcd(s+t, n) is non-trivial.")
+            print("Conclusion: factor found by trial division." if result.s is None
+                  else "Conclusion: factor found via gcd(s ± t, n).")
         elif result.status == "interrupted":
-            print("Conclusion: interrupted by the user; retained convergents and smooth "
-                  "relations represent completed work up to interruption.")
+            print("Conclusion: interrupted.")
             self._print_remaining_estimate(result)
         elif result.status == "eta_ready":
-            print("Conclusion: stopped automatically when a measurable ETA became available; "
-                  "no factor was found in the collected relations.")
+            print("Conclusion: stopped at ETA availability.")
             self._print_remaining_estimate(result)
         else:
-            print("Conclusion: no non-trivial divisor was found for the tested convergents.")
+            print("Conclusion: no factor found.")
             self._print_remaining_estimate(result)
         print("=" * 78)
 
-    def _print_base_history(self, result: ContinuedFractionResult) -> None:
-        if not result.base_history:
-            if result.status == "interrupted":
-                print("Factor-base construction did not complete before interruption.")
-            else:
-                print("Factor base was not built because an input shortcut or precheck applied.")
-            return
-        print("Factor-base history (bound, element count, last element):")
-        for index, (bound, count, last) in enumerate(result.base_history):
-            label = "initial" if index == 0 else "updated"
-            if count <= 20:
-                base = factor_base(result.number, bound)
-                print(f"{label} base at B={bound}: {format_sequence(base, limit=20)}")
-            else:
-                print(f"{label} base at B={bound}: {count} elements; last={last}")
-
     def _print_remaining_estimate(self, result: ContinuedFractionResult) -> None:
-        target_relations = len(result.factor_base) + 8
+        target = len(result.factor_base) + 8
         found = len(result.relations)
-        needed = max(1, target_relations - found)
-        print(f"Estimated smooth relations required for the current base: {target_relations}.")
-        print(f"Smooth relations found: {found}; additional relations budgeted: {needed}.")
-        examined = result.convergents_examined or len(result.convergents)
-        if not examined or not result.elapsed or not found:
-            print("Estimated time to collect the required smooth values: unavailable "
-                  "(no positive smooth-relation sampling rate has been measured).")
-            return
-        convergents_per_second = examined / result.elapsed
-        smooth_rate = found / examined
-        estimated_convergents = needed / smooth_rate
-        estimated_seconds = estimated_convergents / convergents_per_second
-        print(f"Measured convergent speed: {convergents_per_second:.2f} values/s.")
-        print(f"Observed smooth-relation rate: {smooth_rate:.6f}.")
-        print(f"Estimated additional convergents: {estimated_convergents:.0f}.")
-        print(f"Estimated time to collect them: {estimated_seconds:.3e} s (heuristic).")
+        estimate = estimate_smooth_relation_eta(result.elapsed, found, target)
+        print(f"Smooth relations: {found}/{target}.")
+        if estimate is None:
+            print("Relation ETA: n/a.")
+        else:
+            print(f"Estimated relation ETA: {estimate:.3e} s (heuristic).")
 
 
 def continued_fraction_factor(

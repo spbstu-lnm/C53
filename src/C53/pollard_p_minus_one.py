@@ -1,7 +1,6 @@
 """Pollard's p-1 integer factorisation method with adaptive stage-one bounds."""
 
 from dataclasses import dataclass
-from math import isfinite, log
 from random import Random
 from statistics import median
 from time import perf_counter
@@ -48,7 +47,6 @@ class PollardPMinusOneTimeEstimate:
     seconds_per_attempt: float | None
     batch_seconds: float | None
     calibration_attempts: int
-    calibration_source: str
 
 
 class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
@@ -182,7 +180,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                     current_base = None
                     stage_attempts += 1
                     progress_bar.update(1)
-                    estimate = self._estimate_factor_time(
+                    estimate = self._estimate_attempt_cost(
                         number, current_bound, attempts, attempts_per_bound
                     )
                     # There is no defensible per-input estimate for the number
@@ -230,7 +228,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                     next_bound = max(2, int(current_bound * 0.75))
                     if next_bound == current_bound:
                         next_bound = max(current_bound + 1, int(current_bound * self.growth))
-                    reason = "decreased after three consecutive gcd(a^M-1,n)=n results"
+                    reason = "3 consecutive gcd=n results"
                 else:
                     # gcd == 1: a larger smoothness bound may be needed.
                     next_bound = (
@@ -238,7 +236,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                         if current_bound < self.max_bound
                         else max(current_bound + 1, int(current_bound * self.growth))
                     )
-                    reason = "increased after a batch without a non-trivial gcd"
+                    reason = "batch without a factor"
                 current_bound = next_bound
                 bound_changes.append((previous_bound, current_bound, reason))
                 progress_bar.add_budget(attempts_per_bound)
@@ -298,7 +296,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         print("POLLARD P-1 METHOD")
         print(f"n = {result.number}")
         print(f"Initial bound B: {result.initial_bound}")
-        print(f"Bounds visited: {result.bounds_visited}")
+        print(f"Bounds visited: {format_sequence(result.bounds_visited)}")
         for previous, current, reason in result.bound_changes:
             print(f"Bound change: {previous} -> {current}; reason: {reason}.")
 
@@ -322,15 +320,10 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                         f"l_i values: {count} entries; "
                         f"last=({last}, {last_exponent})."
                     )
-        elif result.status == "interrupted":
-            print("The initial prime base was not fully constructed before interruption.")
         else:
-            print("Stage one was not run because an input shortcut or primality precheck applied.")
+            print("Parameter history: unavailable.")
 
-        print("\nStage-one exponent: M(B) = product(p_i ** l_i), "
-              "where l_i = floor(log_p_i(B)).")
-        print("Base-selection changes: gcd = 1 -> increase B; repeated gcd = n -> "
-              "decrease B to seek a separating smoothness bound.")
+        print("\nStage-one exponent: M(B) = lcm(1, ..., B).")
 
         print(f"\nBase attempts: {len(result.attempts)}")
         print("Attempt | B | a | gcd(a,n) | gcd(a^M-1,n) | elapsed | state")
@@ -359,18 +352,19 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         print(f"Execution time: {result.elapsed:.6f} s")
         if result.factor is not None:
             print(f"Factorization: {result.number} = {result.factor} * {result.number // result.factor}")
-            print("Conclusion: a non-trivial gcd was found.")
+            print("Conclusion: factor found.")
         elif result.status == "interrupted":
-            print("Conclusion: interrupted by the user; the complete parameter history and all "
-                  "completed and partially completed base runs are shown above.")
+            print("Conclusion: interrupted.")
+        elif result.status == "prime":
+            print("Conclusion: probable prime.")
         else:
-            print("No non-trivial divisor was found; this does not prove primality.")
+            print("Conclusion: no factor found.")
 
         self._print_remaining_estimate(result)
         print("=" * 78)
 
     @staticmethod
-    def _estimate_factor_time(
+    def _estimate_attempt_cost(
         number: int,
         bound: int,
         attempts: tuple[PollardPMinusOneAttempt, ...] | list[PollardPMinusOneAttempt],
@@ -401,10 +395,6 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         seconds_per_attempt = None
         batch_seconds = None
         if len(recent) >= minimum_calibration_attempts:
-            calibration_source = (
-                f"median of the last {len(recent)} completed attempts, "
-                "normalised by B*k^2"
-            )
             coefficients = [
                 attempt.elapsed / (attempt.bound * bit_length * bit_length)
                 for attempt in recent
@@ -414,10 +404,6 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             )
             batch_seconds = seconds_per_attempt * attempts_per_bound
         else:
-            calibration_source = (
-                f"insufficient timing samples ({len(recent)}/"
-                f"{minimum_calibration_attempts} completed attempts)"
-            )
 
         return PollardPMinusOneTimeEstimate(
             bit_length=bit_length,
@@ -425,67 +411,40 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             seconds_per_attempt=seconds_per_attempt,
             batch_seconds=batch_seconds,
             calibration_attempts=len(recent),
-            calibration_source=calibration_source,
         )
 
     def _print_remaining_estimate(self, result: PollardPMinusOneResult) -> None:
         if result.factor is not None:
-            print("Remaining-time estimate: not applicable; a factor was found.")
+            print("Factor ETA: n/a (factor found).")
             return
         if result.status == "prime":
-            print("Remaining-time estimate: not applicable; primality precheck stopped stage one.")
+            print("Factor ETA: n/a (probable prime).")
             return
 
-        estimate = self._estimate_factor_time(
+        estimate = self._estimate_attempt_cost(
             result.number,
             result.bound,
             result.attempts,
             result.attempts_per_bound,
         )
-        print("TIME ESTIMATE (current stage-one bound)")
-        print(f"n bit length k: {estimate.bit_length}")
+        print("\nATTEMPT COST ESTIMATE")
         print(
-            f"Stage-one exponent M(B)=lcm(1,...,B); "
-            f"log2(M(B)) is approximately B/ln(2) = "
-            f"{result.bound / log(2):.3e}."
+            f"Per-base complexity: O(B*k^2), B={result.bound}, "
+            f"k={estimate.bit_length}; proxy={estimate.complexity_units:.3e}."
         )
-        print(
-            "One base requires O(B) modular multiplications. With classical "
-            "k-bit multiplication, the bit complexity is O(B*k^2)."
-        )
-        print(f"Current complexity proxy B*k^2: {estimate.complexity_units:.3e}.")
-
         if estimate.seconds_per_attempt is None:
-            print(
-                f"Measured time per base: unavailable; {estimate.calibration_source}. "
-                "At least five completed attempts are required."
-            )
+            print(f"Per-base time: n/a ({estimate.calibration_attempts}/5 samples).")
         else:
             print(
-                f"Estimated time per base at B={result.bound}: "
-                f"{estimate.seconds_per_attempt:.6e} s "
-                f"(calibration: {estimate.calibration_source})."
+                f"Per-base time: {estimate.seconds_per_attempt:.3e} s "
+                f"(median of {estimate.calibration_attempts} attempts)."
             )
             print(
-                f"Estimated time for up to {result.attempts_per_bound} bases "
-                f"at the current B: {estimate.batch_seconds:.6e} s, "
-                "assuming the bound does not change during the batch."
+                f"Next batch ({result.attempts_per_bound} bases): "
+                f"{estimate.batch_seconds:.3e} s."
             )
+        print("Time to factor: n/a.")
 
-        print(
-            "Estimated time to find a factor: unavailable. The complexity "
-            "O(B*k^2) determines the cost of one attempt, not the number of "
-            "attempts. For a fixed input, the number of useful bases depends "
-            "on the actual smoothness and multiplicative orders modulo the "
-            "unknown prime factors; the Dickman function only describes an "
-            "average over random integers and is not an independent success "
-            "probability for each new base."
-        )
-        print(
-            "The progress display therefore keeps ETA to factor as n/a. "
-            "The per-base and next-batch time estimates are the measurable "
-            "quantities available from the current run."
-        )
 
     @staticmethod
     def _prime_power_exponent(bound: int, prime: int) -> int:

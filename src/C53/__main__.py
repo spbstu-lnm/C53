@@ -9,12 +9,11 @@ from .pollard_p_minus_one import PollardPMinusOne
 from .pollard_rho import PollardRho
 from .quadratic_sieve import QuadraticSieve
 
-from .primality import MillerRabinTest
 
 
 def parse_args() -> Namespace:
     parser = ArgumentParser(
-        prog='C53',
+        prog="C53",
         description='CLI tool for number factorization',
     )
 
@@ -25,7 +24,7 @@ def parse_args() -> Namespace:
     )
 
     parser.add_argument(
-        "--bound", type=int, default=1_000, 
+        "--bound", type=int, default=1_000,
         help="initial upper limit of the prime factor base",
     )
     parser.add_argument(
@@ -58,8 +57,6 @@ def main() -> None:
     try:
         args = parse_args()
 
-        if MillerRabinTest(25).is_prime(args.number).is_prime:
-            raise ValueError("entered number is prime")
         if args.number < 2:
             raise ValueError("number must not be less than 2")
 
@@ -97,5 +94,5 @@ def main() -> None:
         exit(1)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

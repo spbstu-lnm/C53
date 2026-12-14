@@ -3,7 +3,10 @@
 from dataclasses import dataclass
 from time import perf_counter
 
-from .factorization_algorithm import FactorizationAlgorithm, format_sequence
+from .factorization_algorithm import (
+    FactorizationAlgorithm, estimate_smooth_relation_eta,
+    format_factor_base_history, format_sequence,
+)
 from .factorization_common import (
     SmoothRelation, factor_base, factor_from_relations, factor_over_base, integer_ceil_sqrt,
     is_probable_prime, primes_up_to,
@@ -221,10 +224,10 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         print("=" * 78)
         print("QUADRATIC SIEVE")
         print(f"n = {result.number}")
-        self._print_base_history(result)
-        print("Factor-base rule: include -1, prime 2, and odd primes q with "
-              "Jacobi(n/q)=1; exclude primes q dividing n and primes with "
-              "Jacobi(n/q)=-1.")
+        print(format_factor_base_history(
+            result.base_history,
+            lambda bound: factor_base(result.number, bound),
+        ))
         print(f"Processed x range: {result.interval[0]}..{result.interval[1]}")
         print(f"Scanned intervals: {format_sequence(result.intervals)}")
         print(f"Values tested: {result.values_checked}")
@@ -234,65 +237,35 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
             print(f"{relation.left} | {relation.value} | {relation.exponents}")
         if len(result.relations) > 5:
             print("... (showing the first 5 smooth relations)")
-        print("Linear dependencies: in-house incremental Gaussian elimination over GF(2) "
-              "(factorization_common.dependency_masks).")
+        print("Dependencies: GF(2).")
         print(f"s = {result.s}")
         print(f"t = {result.t}")
         print(f"Status: {result.status}")
         print(f"Execution time: {result.elapsed:.6f} s")
         if result.factor is not None:
             print(f"Factorization: {result.number} = {result.factor} * {result.number // result.factor}")
-            if result.s is None:
-                print("Conclusion: a divisor was found during trial division.")
-            else:
-                print("Conclusion: a non-trivial gcd of s-t or s+t with n was found.")
+            print("Conclusion: factor found by trial division." if result.s is None
+                  else "Conclusion: factor found via gcd(s ± t, n).")
         elif result.status == "interrupted":
-            print("Conclusion: interrupted by the user; the x-range, sieve count and "
-                  "smooth relations above reflect completed work up to interruption.")
+            print("Conclusion: interrupted.")
             self._print_remaining_estimate(result)
         elif result.status == "eta_ready":
-            print("Conclusion: stopped automatically when a measurable ETA became available; "
-                  "no factor was found in the collected relations.")
+            print("Conclusion: stopped at ETA availability.")
             self._print_remaining_estimate(result)
         else:
-            print("Conclusion: no non-trivial divisor was found in the scanned intervals.")
+            print("Conclusion: no factor found.")
             self._print_remaining_estimate(result)
         print("=" * 78)
 
-    def _print_base_history(self, result: QuadraticSieveResult) -> None:
-        if not result.base_history:
-            if result.status == "interrupted":
-                print("Factor-base construction did not complete before interruption.")
-            else:
-                print("Sieve factor base was not built because an input shortcut or precheck applied.")
-            return
-        print("Factor-base history (bound, element count, last element):")
-        for index, (bound, count, last) in enumerate(result.base_history):
-            label = "initial" if index == 0 else "updated"
-            if count <= 20:
-                base = factor_base(result.number, bound)
-                print(f"{label} base at B={bound}: {format_sequence(base, limit=20)}")
-            else:
-                print(f"{label} base at B={bound}: {count} elements; last={last}")
-
     def _print_remaining_estimate(self, result: QuadraticSieveResult) -> None:
-        target_relations = len(result.factor_base) + 8
+        target = len(result.factor_base) + 8
         found = len(result.relations)
-        needed = max(1, target_relations - found)
-        print(f"Estimated smooth relations required for the current base: {target_relations}.")
-        print(f"Smooth relations found: {found}; additional relations budgeted: {needed}.")
-        if not result.values_checked or not result.elapsed or not found:
-            print("Estimated time to collect the required smooth values: unavailable "
-                  "(no positive smooth-value sampling rate has been measured).")
-            return
-        values_per_second = result.values_checked / result.elapsed
-        smooth_rate = found / result.values_checked
-        estimated_values = needed / smooth_rate
-        estimated_seconds = estimated_values / values_per_second
-        print(f"Measured sieve speed: {values_per_second:.2f} values/s.")
-        print(f"Observed smooth-value rate: {smooth_rate:.6f}.")
-        print(f"Estimated additional values to sieve: {estimated_values:.0f}.")
-        print(f"Estimated time to collect them: {estimated_seconds:.3e} s (heuristic).")
+        estimate = estimate_smooth_relation_eta(result.elapsed, found, target)
+        print(f"Smooth relations: {found}/{target}.")
+        if estimate is None:
+            print("Relation ETA: n/a.")
+        else:
+            print(f"Estimated relation ETA: {estimate:.3e} s (heuristic).")
 
 
 def quadratic_sieve_factor(

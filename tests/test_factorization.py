@@ -7,7 +7,9 @@ from unittest.mock import MagicMock, patch
 
 from C53.__main__ import parse_args
 from C53.continued_fraction import ContinuedFractionFactorization
-from C53.factorization_algorithm import FactorizationAlgorithm
+from C53.factorization_algorithm import (
+    FactorizationAlgorithm, estimate_smooth_relation_eta, format_factor_base_history,
+)
 from C53.pollard_p_minus_one import (
     PollardPMinusOne,
     PollardPMinusOneAttempt,
@@ -67,7 +69,8 @@ class FactorizationTests(unittest.TestCase):
         report = output.getvalue()
         self.assertIn("1 | 83 | 0 | 83", report)
         self.assertIn("Attempt batch-GCD result: 83", report)
-        self.assertIn("Brent algorithm with batched GCD", report)
+        self.assertIn("Brent + batched GCD", report)
+        self.assertNotIn("The factor decision uses", report)
 
     def test_p_minus_one_prints_complete_parameter_and_attempt_history(self) -> None:
         algorithm = PollardPMinusOne(100, progress=False)
@@ -167,7 +170,7 @@ class FactorizationTests(unittest.TestCase):
         self.assertEqual(result.status, "eta_ready")
         self.assertEqual(result.values_checked, 1)
         self.assertGreaterEqual(len(result.relations), 1)
-        self.assertIn("stopped automatically when a measurable ETA", output.getvalue())
+        self.assertIn("stopped at ETA availability", output.getvalue())
         self.assertIn("Estimated time to collect them", output.getvalue())
 
     def test_cfrac_stops_when_eta_becomes_available(self) -> None:
@@ -201,7 +204,7 @@ class FactorizationTests(unittest.TestCase):
         self.assertEqual(result.status, "eta_ready")
         self.assertEqual(result.convergents_examined, 1)
         self.assertGreaterEqual(len(result.relations), 1)
-        self.assertIn("stopped automatically when a measurable ETA", output.getvalue())
+        self.assertIn("stopped at ETA availability", output.getvalue())
         self.assertIn("Estimated time to collect them", output.getvalue())
 
     def test_cli_accepts_stop_on_eta_for_qs_and_cfrac_only(self) -> None:
@@ -229,14 +232,13 @@ class FactorizationTests(unittest.TestCase):
             )
             for index in range(5)
         ]
-        estimate = PollardPMinusOne._estimate_factor_time(
+        estimate = PollardPMinusOne._estimate_attempt_cost(
             number, 1_000, attempts, attempts_per_bound=8
         )
 
         self.assertAlmostEqual(estimate.seconds_per_attempt or 0, 0.05, delta=0.005)
         self.assertAlmostEqual(estimate.batch_seconds or 0, 0.4, delta=0.04)
         self.assertEqual(estimate.calibration_attempts, 5)
-        self.assertIn("normalised by B*k^2", estimate.calibration_source)
         self.assertEqual(estimate.complexity_units, 1_000 * number.bit_length() ** 2)
 
     def test_p_minus_one_does_not_invent_factor_eta(self) -> None:
@@ -272,10 +274,19 @@ class FactorizationTests(unittest.TestCase):
         report = output.getvalue()
         self.assertIn("TIME ESTIMATE (current stage-one bound)", report)
         self.assertIn("O(B*k^2)", report)
-        self.assertIn("Estimated time per base at B=1000", report)
-        self.assertIn("Estimated time for up to 6 bases", report)
-        self.assertIn("Estimated time to find a factor: unavailable", report)
-        self.assertIn("Dickman function only describes an average", report)
+        self.assertIn("Per-base time:", report)
+        self.assertIn("Next batch (6 bases):", report)
+        self.assertIn("Time to factor: n/a.", report)
+        self.assertNotIn("Dickman function", report)
+        self.assertNotIn("The complexity O(B*k^2) determines", report)
+
+    def test_shared_report_helpers(self) -> None:
+        history = ((10, 4, 7), (100, 25, 97))
+        formatted = format_factor_base_history(history, lambda bound: [2, 3, 5, 7])
+        self.assertIn("initial base at B=10: (2, 3, 5, 7)", formatted)
+        self.assertIn("updated base at B=100: 25 elements; last=97", formatted)
+        self.assertEqual(estimate_smooth_relation_eta(10.0, 5, 15), 20.0)
+        self.assertIsNone(estimate_smooth_relation_eta(10.0, 0, 15))
 
     def test_p_minus_one_compacts_large_factor_base_history(self) -> None:
         algorithm = PollardPMinusOne(106_932, progress=False)
@@ -408,8 +419,8 @@ class FactorizationTests(unittest.TestCase):
         self.assertIn("Status: interrupted", output.getvalue())
         self.assertIn("l_i values:", output.getvalue())
         self.assertIn("Execution time:", output.getvalue())
-        self.assertIn("Estimated time to find a factor: unavailable", output.getvalue())
-        self.assertIn("insufficient timing samples", output.getvalue())
+        self.assertIn("Factor ETA: n/a", output.getvalue())
+        self.assertIn("Per-base time: n/a (1/5 samples).", output.getvalue())
 
     def test_quadratic_sieve_prints_partial_report_after_keyboard_interrupt(self) -> None:
         progress = MagicMock()

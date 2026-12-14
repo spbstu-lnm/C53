@@ -250,7 +250,6 @@ def _run_pollard_rho(
         progress_bar.close()
 
 
-
 class PollardRho(FactorizationAlgorithm[PollardRhoResult]):
     """Pollard rho factoriser configured with a mapping and restart policy."""
 
@@ -346,9 +345,7 @@ def print_pollard_rho_report(result: PollardRhoResult) -> None:
     print("POLLARD RHO METHOD")
     print(f"n = {n}")
     print(f"Mapping: {result.mapping}")
-    print("Cycle detection: Brent algorithm with batched GCD.")
-    print("Trace: x is fixed within a cycle while y advances; each displayed pair has its exact gcd recomputed.")
-    print("The factor decision uses gcd(product(|x-y_i|), n) for each batch; a batch with gcd=n is replayed pair by pair.")
+    print("Cycle detection: Brent + batched GCD.")
 
     for index, attempt in enumerate(result.attempts, start=1):
         parameters = f"x0 = {attempt.start}"
@@ -375,13 +372,13 @@ def print_pollard_rho_report(result: PollardRhoResult) -> None:
         print(f"Attempt batch-GCD result: {attempt.divisor}")
 
         if 1 < attempt.divisor < n:
-            print(f"Result: non-trivial divisor d = {attempt.divisor} found.")
+            print("Result: factor found.")
         elif attempt.divisor == n:
-            print("Result: d = n; this attempt failed and was restarted.")
+            print("Result: gcd = n; retry.")
         elif attempt.interrupted:
-            print("Result: interrupted by the user.")
+            print("Result: interrupted.")
         else:
-            print("Result: iteration limit reached with d = 1; another start was tried.")
+            print("Result: iteration limit reached.")
         print(f"Attempt time: {attempt.elapsed:.6f} s")
 
     print("\nSUMMARY")
@@ -393,14 +390,13 @@ def print_pollard_rho_report(result: PollardRhoResult) -> None:
         p, q = result.factor, n // result.factor
         print(f"Factorization: {n} = {p} * {q}")
         print(f"Verification: {p} * {q} = {p * q}")
-        print("Conclusion: 1 < gcd(|a-b|, n) < n, so a non-trivial divisor was found.")
+        print("Conclusion: factor found.")
     elif result.status == "prime":
-        print("No non-trivial factor: n is one of the primes 2 or 3.")
+        print("Conclusion: probable prime.")
     else:
-        print("No non-trivial divisor was found; this does not prove that n is prime.")
+        print("Conclusion: no factor found (not a primality proof).")
         expected = integer_ceil_sqrt(integer_ceil_sqrt(n))
-        print("Heuristic estimate for a balanced semiprime: O(n^(1/4)) iterations.")
-        print(f"Approximate expected work: {expected} iterations.")
+        print(f"Balanced-semiprime estimate: ~{expected} iterations (O(n^(1/4))).")
         if result.total_iterations and result.elapsed > 0:
             speed = result.total_iterations / result.elapsed
             remaining = max(0, expected - result.total_iterations)
