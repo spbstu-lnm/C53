@@ -355,7 +355,7 @@ def print_pollard_rho_report(result: PollardRhoResult) -> None:
     print("Iteration: a <- f(a), b <- f(f(b)), d <- gcd(|a - b|, n)")
 
     for index, attempt in enumerate(result.attempts, start=1):
-        parameters = f"c = {attempt.start}"
+        parameters = f"x0 = {attempt.start}"
         if result.mapping.startswith("f(x)"):
             parameters += f", k = {attempt.constant}"
         print(f"\nATTEMPT {index}: {parameters}")
