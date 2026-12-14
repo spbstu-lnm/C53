@@ -3,6 +3,7 @@
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
+from unittest.mock import MagicMock, patch
 
 from C53.continued_fraction import ContinuedFractionFactorization
 from C53.factorization_algorithm import FactorizationAlgorithm
@@ -135,6 +136,69 @@ class FactorizationTests(unittest.TestCase):
             self.assertNotIn("divisor=", status_after)
         finally:
             progress.close()
+
+    def test_p_minus_one_prints_partial_report_after_keyboard_interrupt(self) -> None:
+        progress = MagicMock()
+        progress.update.side_effect = KeyboardInterrupt
+        algorithm = PollardPMinusOne(1_000, progress=False)
+        output = StringIO()
+
+        with patch("C53.pollard_p_minus_one.create_progress_bar", return_value=progress):
+            with redirect_stdout(output):
+                result = algorithm.execute(8051)
+
+        self.assertEqual(result.status, "interrupted")
+        self.assertEqual(len(result.attempts), 1)
+        self.assertTrue(result.attempts[0].completed)
+        self.assertIn("Status: interrupted", output.getvalue())
+        self.assertIn("l_i (prime:exponent)", output.getvalue())
+        self.assertIn("Execution time:", output.getvalue())
+        self.assertIn("Estimated time to find a factor", output.getvalue())
+
+    def test_quadratic_sieve_prints_partial_report_after_keyboard_interrupt(self) -> None:
+        progress = MagicMock()
+        progress.update.side_effect = KeyboardInterrupt
+        algorithm = QuadraticSieve(bound=2, interval=10, max_attempts=2, progress=False)
+        output = StringIO()
+
+        with patch("C53.quadratic_sieve.create_progress_bar", return_value=progress):
+            with redirect_stdout(output):
+                result = algorithm.execute(10_403)
+
+        self.assertEqual(result.status, "interrupted")
+        self.assertEqual(result.values_checked, 1)
+        self.assertGreaterEqual(len(result.relations), 1)
+        self.assertEqual(result.interval, (102, 102))
+        self.assertIn("Factor-base history", output.getvalue())
+        self.assertIn("Processed x range: 102..102", output.getvalue())
+        self.assertIn("Linear dependencies:", output.getvalue())
+        self.assertIn("Estimated smooth relations required", output.getvalue())
+
+    def test_cfrac_prints_partial_report_after_keyboard_interrupt(self) -> None:
+        progress = MagicMock()
+        progress.update.side_effect = KeyboardInterrupt
+        algorithm = ContinuedFractionFactorization(
+            bound=2, max_iterations=10, max_attempts=2, progress=False
+        )
+        output = StringIO()
+
+        with (
+            patch("C53.continued_fraction.create_progress_bar", return_value=progress),
+            patch("C53.continued_fraction.factor_over_base",
+                  side_effect=lambda value, base: [0] * len(base)),
+            patch("C53.continued_fraction.factor_from_relations",
+                  return_value=(None, None, None)),
+            redirect_stdout(output),
+        ):
+            result = algorithm.execute(10_403)
+
+        self.assertEqual(result.status, "interrupted")
+        self.assertEqual(result.convergents_examined, 1)
+        self.assertGreaterEqual(len(result.relations), 1)
+        self.assertIn("Factor-base history", output.getvalue())
+        self.assertIn("P_i | P_i^2 mod n", output.getvalue())
+        self.assertIn("Linear dependencies:", output.getvalue())
+        self.assertIn("Estimated smooth relations required", output.getvalue())
 
     def test_progress_can_be_disabled_explicitly(self) -> None:
         algorithms = (
