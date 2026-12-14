@@ -12,7 +12,6 @@ from C53.pollard_p_minus_one import (
     PollardPMinusOne,
     PollardPMinusOneAttempt,
     PollardPMinusOneResult,
-    _dickman_rho,
 )
 from C53.pollard_rho import (
     PollardRho,
@@ -217,13 +216,7 @@ class FactorizationTests(unittest.TestCase):
                 parse_args()
         self.assertEqual(error.exception.code, 2)
 
-    def test_p_minus_one_dickman_smoothness_model(self) -> None:
-        self.assertAlmostEqual(_dickman_rho(1.0), 1.0, places=12)
-        self.assertAlmostEqual(_dickman_rho(2.0), 1.0 - 0.69314718056, delta=0.002)
-        self.assertGreater(_dickman_rho(1.5), _dickman_rho(2.0))
-        self.assertGreater(_dickman_rho(2.0), _dickman_rho(3.0))
-
-    def test_p_minus_one_estimates_factor_time_from_complexity_and_samples(self) -> None:
+    def test_p_minus_one_estimates_attempt_cost_from_complexity_and_samples(self) -> None:
         number = 10_007 * 10_009
         attempts = [
             PollardPMinusOneAttempt(
@@ -237,25 +230,17 @@ class FactorizationTests(unittest.TestCase):
             for index in range(5)
         ]
         estimate = PollardPMinusOne._estimate_factor_time(
-            number, 1_000, attempts
+            number, 1_000, attempts, attempts_per_bound=8
         )
 
-        self.assertGreater(estimate.smoothness_probability, 0.0)
-        self.assertGreater(estimate.separating_probability, 0.0)
-        self.assertGreaterEqual(estimate.expected_attempts or 0, 1.0)
-        self.assertTrue(estimate.model_consistent)
         self.assertAlmostEqual(estimate.seconds_per_attempt or 0, 0.05, delta=0.005)
-        self.assertAlmostEqual(
-            estimate.estimated_seconds or 0,
-            (estimate.expected_attempts or 0) * (estimate.seconds_per_attempt or 0),
-            delta=1e-9,
-        )
+        self.assertAlmostEqual(estimate.batch_seconds or 0, 0.4, delta=0.04)
         self.assertEqual(estimate.calibration_attempts, 5)
         self.assertIn("normalised by B*k^2", estimate.calibration_source)
+        self.assertEqual(estimate.complexity_units, 1_000 * number.bit_length() ** 2)
 
-    def test_p_minus_one_report_explains_complexity_eta_model(self) -> None:
+    def test_p_minus_one_does_not_invent_factor_eta(self) -> None:
         algorithm = PollardPMinusOne(1_000, progress=False)
-        number = 18_978_873_743_908_199_018_784_222_145_100_476_356_59
         attempts = tuple(
             PollardPMinusOneAttempt(
                 base=2 + index,
@@ -268,7 +253,7 @@ class FactorizationTests(unittest.TestCase):
             for index in range(5)
         )
         result = PollardPMinusOneResult(
-            number=number,
+            number=18_978_873_743_908_199_018_784_222_145_100_476_356_59,
             factor=None,
             bound=1_000,
             factor_base=(2, 3, 5),
@@ -285,13 +270,12 @@ class FactorizationTests(unittest.TestCase):
             algorithm.print_report(result)
 
         report = output.getvalue()
-        self.assertIn("ETA MODEL (heuristic, current B)", report)
+        self.assertIn("TIME ESTIMATE (current stage-one bound)", report)
         self.assertIn("O(B*k^2)", report)
-        self.assertIn("Dickman rho(u)", report)
-        self.assertIn("Expected additional base attempts at fixed B", report)
-        self.assertIn("Estimated time for additional random-base trials at fixed B", report)
-        self.assertIn("Probability of observing no factor", report)
-        self.assertIn("fixed-B estimate does not predict the adaptive future sequence", report)
+        self.assertIn("Estimated time per base at B=1000", report)
+        self.assertIn("Estimated time for up to 6 bases", report)
+        self.assertIn("Estimated time to find a factor: unavailable", report)
+        self.assertIn("Dickman function only describes an average", report)
 
     def test_p_minus_one_compacts_large_factor_base_history(self) -> None:
         algorithm = PollardPMinusOne(106_932, progress=False)
@@ -315,25 +299,6 @@ class FactorizationTests(unittest.TestCase):
         self.assertIn("Factor base: 10191 primes; last prime=106921.", report)
         self.assertIn("l_i values: 10191 entries; last=(106921, 1).", report)
         self.assertNotIn("(2, 3, 5, 7, 11", report)
-
-    def test_p_minus_one_suppresses_eta_when_history_rejects_smoothness_model(self) -> None:
-        number = 10_007 * 10_009
-        attempts = [
-            PollardPMinusOneAttempt(
-                base=2 + index,
-                exponents=(1, 1, 1),
-                initial_divisor=1,
-                divisor=1,
-                elapsed=0.01,
-                bound=100,
-            )
-            for index in range(6)
-        ]
-        estimate = PollardPMinusOne._estimate_factor_time(number, 100, attempts)
-
-        self.assertFalse(estimate.model_consistent)
-        self.assertLess(estimate.no_success_probability, 0.05)
-        self.assertIsNone(estimate.estimated_seconds)
 
     def test_p_minus_one_retunes_bound_without_switching_algorithms(self) -> None:
         number = 8051
@@ -443,7 +408,7 @@ class FactorizationTests(unittest.TestCase):
         self.assertIn("Status: interrupted", output.getvalue())
         self.assertIn("l_i (prime:exponent)", output.getvalue())
         self.assertIn("Execution time:", output.getvalue())
-        self.assertIn("Wall-clock ETA: unavailable", output.getvalue())
+        self.assertIn("Estimated time to find a factor: unavailable", output.getvalue())
         self.assertIn("insufficient timing samples", output.getvalue())
 
     def test_quadratic_sieve_prints_partial_report_after_keyboard_interrupt(self) -> None:
