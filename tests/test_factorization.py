@@ -12,6 +12,7 @@ from C53.pollard_p_minus_one import (
     PollardPMinusOne,
     PollardPMinusOneAttempt,
     PollardPMinusOneResult,
+    _dickman_rho,
 )
 from C53.pollard_rho import (
     PollardRho,
@@ -215,6 +216,72 @@ class FactorizationTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as error:
                 parse_args()
         self.assertEqual(error.exception.code, 2)
+
+    def test_p_minus_one_dickman_smoothness_model(self) -> None:
+        self.assertAlmostEqual(_dickman_rho(1.0), 1.0, places=12)
+        self.assertAlmostEqual(_dickman_rho(2.0), 1.0 - 0.69314718056, delta=0.002)
+        self.assertGreater(_dickman_rho(1.5), _dickman_rho(2.0))
+        self.assertGreater(_dickman_rho(2.0), _dickman_rho(3.0))
+
+    def test_p_minus_one_estimates_factor_time_from_complexity_and_samples(self) -> None:
+        number = 10_007 * 10_009
+        attempt = PollardPMinusOneAttempt(
+            base=2,
+            exponents=(1, 1, 1),
+            initial_divisor=1,
+            divisor=1,
+            elapsed=0.05,
+            bound=500,
+        )
+        estimate = PollardPMinusOne._estimate_factor_time(
+            number, 1_000, [attempt]
+        )
+
+        self.assertGreater(estimate.smoothness_probability, 0.0)
+        self.assertGreater(estimate.separating_probability, 0.0)
+        self.assertGreaterEqual(estimate.expected_attempts or 0, 1.0)
+        self.assertAlmostEqual(estimate.seconds_per_attempt or 0, 0.1, delta=0.005)
+        self.assertAlmostEqual(
+            estimate.estimated_seconds or 0,
+            (estimate.expected_attempts or 0) * (estimate.seconds_per_attempt or 0),
+            delta=1e-9,
+        )
+        self.assertIn("scaled linearly by B", estimate.calibration_source)
+
+    def test_p_minus_one_report_explains_complexity_eta_model(self) -> None:
+        algorithm = PollardPMinusOne(1_000, progress=False)
+        attempt = PollardPMinusOneAttempt(
+            base=2,
+            exponents=(1, 1, 1),
+            initial_divisor=1,
+            divisor=1,
+            elapsed=0.05,
+            bound=1_000,
+        )
+        result = PollardPMinusOneResult(
+            number=10_007 * 10_009,
+            factor=None,
+            bound=1_000,
+            factor_base=(2, 3, 5),
+            attempts=(attempt,),
+            elapsed=0.05,
+            status="interrupted",
+            initial_bound=1_000,
+            bounds_visited=(1_000,),
+            attempts_per_bound=6,
+            base_history=((1_000, 168, 997),),
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            algorithm.print_report(result)
+
+        report = output.getvalue()
+        self.assertIn("ETA MODEL (heuristic, current B)", report)
+        self.assertIn("O(B*k^2)", report)
+        self.assertIn("Dickman rho(u)", report)
+        self.assertIn("Expected additional base attempts", report)
+        self.assertIn("Estimated time to find a factor at fixed B", report)
+        self.assertIn("recomputed after each attempt", report)
 
     def test_p_minus_one_retunes_bound_without_switching_algorithms(self) -> None:
         number = 8051
