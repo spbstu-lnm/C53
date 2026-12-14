@@ -34,6 +34,7 @@ class PollardPMinusOneResult:
     bounds_visited: tuple[int, ...] = ()
     attempts_per_bound: int = 0
     bound_changes: tuple[tuple[int, int, str], ...] = ()
+    base_history: tuple[tuple[int, int, int | None], ...] = ()
 
 
 class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
@@ -84,6 +85,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         current_bound = self.bound
         current_primes: list[int] = []
         bounds_visited: list[int] = []
+        bound_history: list[tuple[int, int, int | None]] = []
         bound_changes: list[tuple[int, int, str]] = []
         base_index = 0
         attempts_per_bound = max(3, min(12, self.max_attempts // 12 or 1))
@@ -104,6 +106,11 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                 current_primes = primes_up_to(current_bound)
                 if not bounds_visited or bounds_visited[-1] != current_bound:
                     bounds_visited.append(current_bound)
+                    bound_history.append((
+                        current_bound,
+                        len(current_primes),
+                        current_primes[-1] if current_primes else None,
+                    ))
                 exponents = tuple(
                     self._prime_power_exponent(current_bound, prime)
                     for prime in current_primes
@@ -146,7 +153,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                         return self._result(
                             number, initial_divisor, current_bound, current_primes,
                             attempts, started, "success", bounds_visited, attempts_per_bound,
-                            bound_changes,
+                            bound_changes, bound_history,
                         )
 
                     value = pow(base, stage_exponent, number)
@@ -224,7 +231,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             return self._result(
                 number, None, current_bound, current_primes, attempts,
                 started, "interrupted", bounds_visited, attempts_per_bound,
-                bound_changes,
+                bound_changes, bound_history,
             )
         finally:
             progress_bar.close()
@@ -241,6 +248,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         bounds_visited: list[int] | tuple[int, ...],
         attempts_per_bound: int = 0,
         bound_changes: list[tuple[int, int, str]] | tuple[tuple[int, int, str], ...] = (),
+        base_history: list[tuple[int, int, int | None]] | tuple[tuple[int, int, int | None], ...] = (),
     ) -> PollardPMinusOneResult:
         return PollardPMinusOneResult(
             number=number,
@@ -254,6 +262,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             bounds_visited=tuple(bounds_visited),
             attempts_per_bound=attempts_per_bound,
             bound_changes=tuple(bound_changes),
+            base_history=tuple(base_history),
         )
 
     def print_report(self, result: PollardPMinusOneResult) -> None:
@@ -264,9 +273,14 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         print(f"Bounds visited: {result.bounds_visited}")
         for previous, current, reason in result.bound_changes:
             print(f"Bound change: {previous} -> {current}; reason: {reason}.")
-        initial_base = primes_up_to(result.initial_bound)
-        print(f"Initial factor base ({len(initial_base)} primes): "
-              f"{format_sequence(initial_base, limit=20)}")
+        print("Factor-base history (bound, prime count, last prime):")
+        for index, (bound, count, last) in enumerate(result.base_history):
+            label = "initial" if index == 0 else "updated"
+            if count <= 20:
+                print(f"{label} base at B={bound}: "
+                      f"{format_sequence(primes_up_to(bound), limit=20)}")
+            else:
+                print(f"{label} base at B={bound}: {count} primes; last={last}")
         print(f"Final factor base B={result.bound} ({len(result.factor_base)} primes): "
               f"{format_sequence(result.factor_base, limit=20)}")
         final_exponents = tuple(
