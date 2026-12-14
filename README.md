@@ -43,12 +43,14 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
   smooth-relation rate. Pollard p-1 estimates the probability that exactly
   one of `p-1` and `q-1` is `B`-smooth using the Dickman function, then combines
   the expected number of random bases with a measured per-base time scaled by
-  the `O(B*k^2)` classical bit-complexity proxy (`k = bit_length(n)`). This
-  estimate assumes a balanced semiprime and independent random smoothness.
-  It is optimistic because it ignores bases whose powers are also 1 modulo the
-  non-smooth factor, and it models the random-base phase rather than the
-  initial configured bases. It is recalculated when `B` changes and is not a
-  completion guarantee.
+  the `O(B*k^2)` classical bit-complexity proxy (`k = bit_length(n)`). The
+  model is checked against the complete unsuccessful attempt history; if that
+  history is very unlikely under the model, the factor-time ETA is suppressed.
+  Timing is calibrated from the median of at least five recent attempts
+  normalised by `B*k^2`. The model still assumes a balanced semiprime and
+  independent random smoothness, ignores bases whose powers are also 1 modulo
+  the non-smooth factor, and only estimates random-base trials at fixed `B`,
+  not the adaptive future sequence of bounds.
 - `--no-progress` disables the progress bar. Library users can pass
   `progress=False` to an algorithm constructor; the default `None` lets
   `tqdm` automatically detect whether the output is interactive.
