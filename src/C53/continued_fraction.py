@@ -37,6 +37,7 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         max_attempts: int = 10,
         *,
         progress: bool | None = None,
+        stop_on_eta: bool = False,
     ):
         if bound < 2 or max_iterations < 1 or max_attempts < 1:
             raise ValueError("bound, max_iterations and max_attempts must be positive")
@@ -44,6 +45,7 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         self.max_iterations = max_iterations
         self.max_attempts = max_attempts
         self.progress = progress
+        self.stop_on_eta = stop_on_eta
 
     def factor(self, number: int) -> ContinuedFractionResult:
         if number < 2:
@@ -107,8 +109,9 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                     smooth_relations=len(all_relations),
                     convergents_total=convergents_examined,
                 )
-                base, convergents, relations, _, _, _, examined, interrupted = self._run_attempt(
-                    number, root, current_bound, iteration_limit, progress_bar, current_base
+                base, convergents, relations, _, _, _, examined, interrupted, eta_ready = self._run_attempt(
+                    number, root, current_bound, iteration_limit, progress_bar,
+                    current_base, seen_relations,
                 )
                 current_base = base
                 convergents_examined += examined
@@ -157,6 +160,12 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                     return self._result(
                         number, None, current_base, attempt_bounds, convergent_samples,
                         all_relations, None, None, started, "interrupted",
+                        convergents_examined, base_history,
+                    )
+                if eta_ready:
+                    return self._result(
+                        number, None, current_base, attempt_bounds, convergent_samples,
+                        all_relations, None, None, started, "eta_ready",
                         convergents_examined, base_history,
                     )
 
@@ -214,11 +223,13 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         max_iterations: int | None = None,
         progress_bar=None,
         base: list[int] | None = None,
+        known_relation_lefts: set[int] | None = None,
     ) -> tuple[
         list[int], list[tuple[int, int]], list[SmoothRelation],
-        int | None, int | None, int | None, int, bool
+        int | None, int | None, int | None, int, bool, bool
     ]:
         base = base if base is not None else factor_base(number, bound)
+        known_relation_lefts = known_relation_lefts or set()
         relations: list[SmoothRelation] = []
         convergents: list[tuple[int, int]] = []
         convergents_examined = 0
@@ -248,19 +259,37 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                     relations.append(SmoothRelation(numerator, value, tuple(exponents)))
                 if progress_bar is not None:
                     progress_bar.update(1)
+                    if exponents is not None:
+                        smooth_count = len(
+                            known_relation_lefts | {relation.left for relation in relations}
+                        )
+                        relations_needed = max(1, target - smooth_count)
+                        estimated_more = (
+                            relations_needed * progress_bar.n + smooth_count - 1
+                        ) // smooth_count
+                        progress_bar.set_eta_work_remaining(max(1, estimated_more))
                 if exponents is not None and len(relations) >= target:
                     factor, s, t = factor_from_relations(number, base, relations)
                     if factor is not None:
                         return (
                             base, convergents, relations, factor, s, t,
-                            convergents_examined, False,
+                            convergents_examined, False, False,
                         )
+                if (
+                    self.stop_on_eta
+                    and progress_bar is not None
+                    and progress_bar.eta_seconds is not None
+                ):
+                    return (
+                        base, convergents, relations, None, None, None,
+                        convergents_examined, False, True,
+                    )
         except KeyboardInterrupt:
             interrupted = True
 
         return (
             base, convergents, relations, None, None, None,
-            convergents_examined, interrupted,
+            convergents_examined, interrupted, False,
         )
 
     def print_report(self, result: ContinuedFractionResult) -> None:
@@ -300,6 +329,10 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         elif result.status == "interrupted":
             print("Conclusion: interrupted by the user; retained convergents and smooth "
                   "relations represent completed work up to interruption.")
+            self._print_remaining_estimate(result)
+        elif result.status == "eta_ready":
+            print("Conclusion: stopped automatically when a measurable ETA became available; "
+                  "no factor was found in the collected relations.")
             self._print_remaining_estimate(result)
         else:
             print("Conclusion: no non-trivial divisor was found for the tested convergents.")
@@ -350,9 +383,11 @@ def continued_fraction_factor(
     max_attempts: int = 10,
     *,
     progress: bool | None = None,
+    stop_on_eta: bool = False,
 ) -> int:
     result = ContinuedFractionFactorization(
-        bound, max_iterations, max_attempts, progress=progress
+        bound, max_iterations, max_attempts, progress=progress,
+        stop_on_eta=stop_on_eta,
     ).factor(number)
     if result.factor is None:
         raise RuntimeError(f"continued-fraction method did not find a factor (status: {result.status})")
