@@ -403,7 +403,6 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                 bound * bit_length * bit_length
             )
             batch_seconds = seconds_per_attempt * attempts_per_bound
-        else:
 
         return PollardPMinusOneTimeEstimate(
             bit_length=bit_length,
