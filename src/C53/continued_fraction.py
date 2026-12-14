@@ -24,6 +24,7 @@ class ContinuedFractionResult:
     elapsed: float
     status: str
     convergents_examined: int = 0
+    base_history: tuple[tuple[int, int, int | None], ...] = ()
 
 
 class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionResult]):
@@ -49,21 +50,26 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
             raise ValueError("number must be at least 2")
         started = perf_counter()
         if number % 2 == 0:
-            return ContinuedFractionResult(number, 2, (2,), (), (), (), None, None, perf_counter() - started, "success")
+            return self._result(number, 2, (2,), (), (), (), None, None, started, "success")
         root = integer_sqrt(number)
         if root * root == number:
-            return ContinuedFractionResult(number, root, (), (), (), (), root, root, perf_counter() - started, "success")
+            return self._result(number, root, (), (), (), (), root, root, started, "success")
 
         if is_probable_prime(number):
-            return ContinuedFractionResult(number, None, (), (), (), (), None, None, perf_counter() - started, "prime")
+            return self._result(number, None, (), (), (), (), None, None, started, "prime")
 
         attempt_bounds: list[int] = []
+        base_history: list[tuple[int, int, int | None]] = []
         convergent_samples: list[tuple[int, int]] = []
         convergents_examined = 0
         all_relations: list[SmoothRelation] = []
         seen_relations: set[int] = set()
         attempt = 0
-        stage_work_budget = self.max_iterations * self.max_attempts * (self.max_attempts + 1) // 2
+        current_base: list[int] = []
+        current_bound = self.bound
+        stage_work_budget = (
+            self.max_iterations * self.max_attempts * (self.max_attempts + 1) // 2
+        )
         progress_bar = create_progress_bar(
             total=stage_work_budget,
             desc="CFRAC",
@@ -79,10 +85,16 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                 iteration_limit = self.max_iterations * (pass_in_stage + 1)
                 if not attempt_bounds or attempt_bounds[-1] != current_bound:
                     attempt_bounds.append(current_bound)
+                    current_base = factor_base(number, current_bound)
+                    base_history.append(self._base_summary(current_bound, current_base))
 
                 for prime in primes_up_to(current_bound):
                     if 1 < prime < number and number % prime == 0:
-                        return ContinuedFractionResult(number, prime, (prime,), tuple(attempt_bounds), (), (), None, None, perf_counter() - started, "success")
+                        return self._result(
+                            number, prime, (prime,), attempt_bounds, convergent_samples,
+                            all_relations, None, None, started, "success",
+                            convergents_examined, base_history,
+                        )
 
                 progress_bar.set_attempt(attempt + 1)
                 progress_bar.set_description(
@@ -94,29 +106,31 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                     passes_done=attempt,
                     smooth_relations=len(all_relations),
                     convergents_total=convergents_examined,
-                    eta_model="linear smooth-relation yield",
                 )
-                base, convergents, relations, _, _, _, examined = self._run_attempt(
-                    number, root, current_bound, iteration_limit, progress_bar
+                base, convergents, relations, _, _, _, examined, interrupted = self._run_attempt(
+                    number, root, current_bound, iteration_limit, progress_bar, current_base
                 )
+                current_base = base
                 convergents_examined += examined
                 if not convergent_samples:
                     convergent_samples.extend(convergents)
 
-                # A larger factor base can make a previously non-smooth value
-                # usable. Re-factor every distinct relation over the current base.
+                # Retain all distinct smooth relations as the base expands.
                 for relation in relations:
                     if relation.left not in seen_relations:
                         seen_relations.add(relation.left)
                         all_relations.append(relation)
                 normalized_relations: list[SmoothRelation] = []
                 for relation in all_relations:
-                    exponents = factor_over_base(relation.value, base)
+                    exponents = factor_over_base(relation.value, current_base)
                     if exponents is not None:
-                        normalized_relations.append(SmoothRelation(relation.left, relation.value, tuple(exponents)))
+                        normalized_relations.append(
+                            SmoothRelation(relation.left, relation.value, tuple(exponents))
+                        )
                 all_relations = normalized_relations
-                factor, s, t = factor_from_relations(number, base, all_relations)
-                target_relations = len(base) + 8
+
+                factor, s, t = factor_from_relations(number, current_base, all_relations)
+                target_relations = len(current_base) + 8
                 if all_relations:
                     relations_needed = max(1, target_relations - len(all_relations))
                     estimated_more = (
@@ -132,15 +146,65 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                     target_relations=target_relations,
                     convergents_total=convergents_examined,
                 )
+
                 if factor is not None:
-                    return ContinuedFractionResult(number, factor, tuple(base), tuple(attempt_bounds), tuple(convergent_samples), tuple(all_relations), s, t, perf_counter() - started, "success", convergents_examined)
+                    return self._result(
+                        number, factor, current_base, attempt_bounds, convergent_samples,
+                        all_relations, s, t, started, "success", convergents_examined,
+                        base_history,
+                    )
+                if interrupted:
+                    return self._result(
+                        number, None, current_base, attempt_bounds, convergent_samples,
+                        all_relations, None, None, started, "interrupted",
+                        convergents_examined, base_history,
+                    )
+
                 attempt += 1
                 if pass_in_stage + 1 == self.max_attempts:
-                    # Start the next factor-base stage without resetting the
-                    # cumulative work count or elapsed-time estimate.
                     progress_bar.add_budget(stage_work_budget)
+        except KeyboardInterrupt:
+            return self._result(
+                number, None, current_base, attempt_bounds, convergent_samples,
+                all_relations, None, None, started, "interrupted",
+                convergents_examined, base_history,
+            )
         finally:
             progress_bar.close()
+
+    @staticmethod
+    def _base_summary(bound: int, base: list[int]) -> tuple[int, int, int | None]:
+        return bound, len(base), base[-1] if base else None
+
+    @staticmethod
+    def _result(
+        number: int,
+        factor: int | None,
+        base: tuple[int, ...] | list[int],
+        bounds: list[int] | tuple[int, ...],
+        convergents: list[tuple[int, int]] | tuple[tuple[int, int], ...],
+        relations: list[SmoothRelation] | tuple[SmoothRelation, ...],
+        s: int | None,
+        t: int | None,
+        started: float,
+        status: str,
+        convergents_examined: int = 0,
+        base_history: list[tuple[int, int, int | None]] | tuple[tuple[int, int, int | None], ...] = (),
+    ) -> ContinuedFractionResult:
+        return ContinuedFractionResult(
+            number=number,
+            factor=factor,
+            factor_base=tuple(base),
+            attempt_bounds=tuple(bounds),
+            convergents=tuple(convergents),
+            relations=tuple(relations),
+            s=s,
+            t=t,
+            elapsed=perf_counter() - started,
+            status=status,
+            convergents_examined=convergents_examined,
+            base_history=tuple(base_history),
+        )
 
     def _run_attempt(
         self,
@@ -149,8 +213,12 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         bound: int,
         max_iterations: int | None = None,
         progress_bar=None,
-    ) -> tuple[list[int], list[tuple[int, int]], list[SmoothRelation], int | None, int | None, int | None, int]:
-        base = factor_base(number, bound)
+        base: list[int] | None = None,
+    ) -> tuple[
+        list[int], list[tuple[int, int]], list[SmoothRelation],
+        int | None, int | None, int | None, int, bool
+    ]:
+        base = base if base is not None else factor_base(number, bound)
         relations: list[SmoothRelation] = []
         convergents: list[tuple[int, int]] = []
         convergents_examined = 0
@@ -158,84 +226,115 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         prev2_num, prev_num = 0, 1
         prev2_den, prev_den = 1, 0
         target = len(base) + 8
-        for _ in range(max_iterations if max_iterations is not None else self.max_iterations):
-            numerator = term * prev_num + prev2_num
-            convergent_denominator = term * prev_den + prev2_den
-            prev2_num, prev_num = prev_num, numerator
-            prev2_den, prev_den = prev_den, convergent_denominator
-            m = denominator * term - m
-            denominator = (number - m * m) // denominator
-            if denominator == 0:
-                break
-            term = (root + m) // denominator
-            value = numerator * numerator - number * convergent_denominator * convergent_denominator
-            if len(convergents) < 5:
-                convergents.append((numerator, numerator * numerator % number))
-            convergents_examined += 1
-            if progress_bar is not None:
-                progress_bar.update(1)
-            exponents = factor_over_base(value, base)
-            if exponents is not None:
-                relations.append(SmoothRelation(numerator, value, tuple(exponents)))
+        interrupted = False
+
+        try:
+            for _ in range(max_iterations if max_iterations is not None else self.max_iterations):
+                numerator = term * prev_num + prev2_num
+                convergent_denominator = term * prev_den + prev2_den
+                prev2_num, prev_num = prev_num, numerator
+                prev2_den, prev_den = prev_den, convergent_denominator
+                m = denominator * term - m
+                denominator = (number - m * m) // denominator
+                if denominator == 0:
+                    break
+                term = (root + m) // denominator
+                value = numerator * numerator - number * convergent_denominator * convergent_denominator
+                if len(convergents) < 5:
+                    convergents.append((numerator, numerator * numerator % number))
+                convergents_examined += 1
+                exponents = factor_over_base(value, base)
+                if exponents is not None:
+                    relations.append(SmoothRelation(numerator, value, tuple(exponents)))
                 if progress_bar is not None:
-                    progress_bar.set_postfix(smooth=len(relations), base_size=len(base))
-                if len(relations) >= target:
+                    progress_bar.update(1)
+                if exponents is not None and len(relations) >= target:
                     factor, s, t = factor_from_relations(number, base, relations)
                     if factor is not None:
-                        return base, convergents, relations, factor, s, t, convergents_examined
-        return base, convergents, relations, None, None, None, convergents_examined
+                        return (
+                            base, convergents, relations, factor, s, t,
+                            convergents_examined, False,
+                        )
+        except KeyboardInterrupt:
+            interrupted = True
+
+        return (
+            base, convergents, relations, None, None, None,
+            convergents_examined, interrupted,
+        )
 
     def print_report(self, result: ContinuedFractionResult) -> None:
         print("=" * 78)
         print("CONTINUED FRACTION FACTORISATION")
         print(f"n = {format_integer(result.number)}")
         print(f"Factor-base bounds tried: {result.attempt_bounds}")
-        print(f"Final factor base ({len(result.factor_base)} elements): {format_sequence(result.factor_base)}")
+        self._print_base_history(result)
+        print("Factor-base rule: include -1, prime 2, and odd primes q with "
+              "Jacobi(n/q)=1; exclude primes q dividing n and primes with "
+              "Jacobi(n/q)=-1.")
         examined = result.convergents_examined or len(result.convergents)
-        print(f"Convergents examined: {examined}; smooth relations: {len(result.relations)}")
-        print("P_i | P_i^2 mod n | exponent vector")
+        print(f"Convergents examined: {examined}; smooth relations retained: {len(result.relations)}")
+        print("P_i | P_i^2 mod n | smooth representative P_i^2 - n*Q_i^2 | exponent vector")
         for relation in result.relations[:5]:
-            print(f"{format_integer(relation.left)} | {format_integer(relation.left * relation.left % result.number)} | {relation.exponents}")
+            residue = relation.left * relation.left % result.number
+            print(
+                f"{format_integer(relation.left)} | {format_integer(residue)} | "
+                f"{format_integer(relation.value)} | {relation.exponents}"
+            )
         if len(result.relations) > 5:
-            print("...")
-        print("Linear dependencies: incremental Gaussian elimination over GF(2).")
+            print("... (showing the first 5 smooth relations)")
+        print("Linear dependencies: in-house incremental Gaussian elimination over GF(2) "
+              "(factorization_common.dependency_masks).")
         print(f"s = {format_integer(result.s) if result.s is not None else None}")
         print(f"t = {format_integer(result.t) if result.t is not None else None}")
         print(f"Status: {result.status}")
         print(f"Execution time: {result.elapsed:.6f} s")
         if result.factor is not None:
-            print(f"Factorization: {format_integer(result.number)} = {format_integer(result.factor)} * {format_integer(result.number // result.factor)}")
+            print(f"Factorization: {format_integer(result.number)} = "
+                  f"{format_integer(result.factor)} * "
+                  f"{format_integer(result.number // result.factor)}")
             if result.s is None:
                 print("Conclusion: a divisor was found during the preliminary trial division.")
             else:
-                print("Conclusion: gcd(s - t, n) or gcd(s + t, n) is non-trivial.")
+                print("Conclusion: gcd(s-t, n) or gcd(s+t, n) is non-trivial.")
+        elif result.status == "interrupted":
+            print("Conclusion: interrupted by the user; retained convergents and smooth "
+                  "relations represent completed work up to interruption.")
+            self._print_remaining_estimate(result)
         else:
-            print("Conclusion: no non-trivial divisor was found for the tested bases.")
+            print("Conclusion: no non-trivial divisor was found for the tested convergents.")
             self._print_remaining_estimate(result)
         print("=" * 78)
 
+    def _print_base_history(self, result: ContinuedFractionResult) -> None:
+        if not result.base_history:
+            print(f"Factor base: {format_sequence(result.factor_base)}")
+            return
+        print("Factor-base history (bound, element count, last element):")
+        for bound, count, last in result.base_history:
+            print(f"B={bound}: {count} elements; last={last}")
+        if result.factor_base:
+            print(f"Final base sample: {format_sequence(result.factor_base)}")
+
     def _print_remaining_estimate(self, result: ContinuedFractionResult) -> None:
-        convergents_checked = result.convergents_examined or len(result.convergents)
         target_relations = len(result.factor_base) + 8
-        if not convergents_checked or not result.elapsed:
-            print("Estimated remaining time for one additional pass: unavailable.")
+        found = len(result.relations)
+        needed = max(1, target_relations - found)
+        print(f"Estimated smooth relations required for the current base: {target_relations}.")
+        print(f"Smooth relations found: {found}; additional relations budgeted: {needed}.")
+        examined = result.convergents_examined or len(result.convergents)
+        if not examined or not result.elapsed or not found:
+            print("Estimated time to collect the required smooth values: unavailable "
+                  "(no positive smooth-relation sampling rate has been measured).")
             return
-        convergents_per_second = convergents_checked / result.elapsed
-        relations_needed = max(1, target_relations - len(result.relations))
-        if not result.relations:
-            print(
-                "Estimated remaining time for one additional pass: "
-                f"{self.max_iterations / convergents_per_second:.3e} s."
-            )
-            print("No smooth-value sample is available for a factorization-time forecast.")
-            return
-        estimated_convergents = (
-            relations_needed * convergents_checked + len(result.relations) - 1
-        ) // len(result.relations)
+        convergents_per_second = examined / result.elapsed
+        smooth_rate = found / examined
+        estimated_convergents = needed / smooth_rate
         estimated_seconds = estimated_convergents / convergents_per_second
         print(f"Measured convergent speed: {convergents_per_second:.2f} values/s.")
-        print(f"Estimated smooth relations still needed: {relations_needed}.")
-        print(f"Estimated remaining time to collect them: {estimated_seconds:.3e} s.")
+        print(f"Observed smooth-relation rate: {smooth_rate:.6f}.")
+        print(f"Estimated additional convergents: {estimated_convergents:.0f}.")
+        print(f"Estimated time to collect them: {estimated_seconds:.3e} s (heuristic).")
 
 
 def continued_fraction_factor(
@@ -246,7 +345,9 @@ def continued_fraction_factor(
     *,
     progress: bool | None = None,
 ) -> int:
-    result = ContinuedFractionFactorization(bound, max_iterations, max_attempts, progress=progress).factor(number)
+    result = ContinuedFractionFactorization(
+        bound, max_iterations, max_attempts, progress=progress
+    ).factor(number)
     if result.factor is None:
         raise RuntimeError(f"continued-fraction method did not find a factor (status: {result.status})")
     return result.factor
