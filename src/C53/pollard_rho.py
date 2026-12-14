@@ -19,8 +19,8 @@ class RhoAttempt:
     start: int
     constant: int
 
-    first_steps: list[tuple[int, int, int, int]]
-    last_steps: list[tuple[int, int, int, int]]
+    first_steps: list[tuple[int, int, int]]
+    last_steps: list[tuple[int, int, int]]
 
     divisor: int
     elapsed: float
@@ -67,13 +67,13 @@ def _pollard_rho_attempt(
     batch_size = 128
     fallback_start = y
     x = y
-    first_steps: list[tuple[int, int, int, int]] = []
-    last_steps: deque[tuple[int, int, int, int]] = deque(maxlen=5)
+    first_steps: list[tuple[int, int, int]] = []
+    last_steps: deque[tuple[int, int, int]] = deque(maxlen=5)
     started_at = perf_counter()
     interrupted = False
 
-    def record(left: int, right: int, gcd_value: int = 1) -> None:
-        row = (iterations, left, right, gcd_value)
+    def record(left: int, right: int) -> None:
+        row = (iterations, left, right)
         if len(first_steps) < 5:
             first_steps.append(row)
         last_steps.append(row)
@@ -103,12 +103,6 @@ def _pollard_rho_attempt(
                     iterations += 1
                     record(x, y)
                 divisor = ExtendedEuclidAlgorithm.get_gcd(product, number)
-                if last_steps:
-                    row = last_steps[-1]
-                    updated = (row[0], row[1], row[2], divisor)
-                    last_steps[-1] = updated
-                    if first_steps and first_steps[-1][0] == row[0]:
-                        first_steps[-1] = updated
                 offset += batch_end
 
             cycle_length *= 2
@@ -121,7 +115,7 @@ def _pollard_rho_attempt(
                 fallback_start = f(fallback_start)
                 divisor = ExtendedEuclidAlgorithm.get_gcd(abs(x - fallback_start), number)
                 iterations += 1
-                record(x, fallback_start, divisor)
+                record(x, fallback_start)
     except KeyboardInterrupt:
         interrupted = True
 
@@ -352,7 +346,9 @@ def print_pollard_rho_report(result: PollardRhoResult) -> None:
     print("POLLARD RHO METHOD")
     print(f"n = {n}")
     print(f"Mapping: {result.mapping}")
-    print("Iteration: a <- f(a), b <- f(f(b)), d <- gcd(|a - b|, n)")
+    print("Cycle detection: Brent algorithm with batched GCD.")
+    print("Trace: x is fixed within a cycle while y advances; each displayed pair has its exact gcd recomputed.")
+    print("The factor decision uses gcd(product(|x-y_i|), n) for each batch; a batch with gcd=n is replayed pair by pair.")
 
     for index, attempt in enumerate(result.attempts, start=1):
         parameters = f"x0 = {attempt.start}"
@@ -360,7 +356,7 @@ def print_pollard_rho_report(result: PollardRhoResult) -> None:
             parameters += f", k = {attempt.constant}"
         print(f"\nATTEMPT {index}: {parameters}")
         print(f"Iterations: {attempt.iterations}")
-        print(" iter | a | b | gcd(|a-b|, n)")
+        print(" iter | x | y | gcd(|x-y|, n)")
         print("------+" + "-" * 69)
 
         rows = attempt.first_steps
@@ -370,10 +366,13 @@ def print_pollard_rho_report(result: PollardRhoResult) -> None:
             # The first list contains the first five rows; append the remaining rows.
             rows = rows + [row for row in attempt.last_steps if row[0] > 5]
 
-        for index_in_rows, (iteration, a, b, divisor) in enumerate(rows):
+        for index_in_rows, (iteration, a, b) in enumerate(rows):
             if attempt.iterations > 10 and index_in_rows == 5:
                 print("  ... | ... | ... | ...")
-            print(f"{iteration:>5} | {a} | {b} | {divisor}")
+            step_gcd = ExtendedEuclidAlgorithm.get_gcd(abs(a - b), n)
+            print(f"{iteration:>5} | {a} | {b} | {step_gcd}")
+
+        print(f"Attempt batch-GCD result: {attempt.divisor}")
 
         if 1 < attempt.divisor < n:
             print(f"Result: non-trivial divisor d = {attempt.divisor} found.")
