@@ -171,7 +171,7 @@ class FactorizationTests(unittest.TestCase):
         self.assertEqual(result.values_checked, 1)
         self.assertGreaterEqual(len(result.relations), 1)
         self.assertIn("stopped at ETA availability", output.getvalue())
-        self.assertIn("Estimated time to collect them", output.getvalue())
+        self.assertIn("Estimated relation ETA:", output.getvalue())
 
     def test_cfrac_stops_when_eta_becomes_available(self) -> None:
         progress = MagicMock()
@@ -205,7 +205,7 @@ class FactorizationTests(unittest.TestCase):
         self.assertEqual(result.convergents_examined, 1)
         self.assertGreaterEqual(len(result.relations), 1)
         self.assertIn("stopped at ETA availability", output.getvalue())
-        self.assertIn("Estimated time to collect them", output.getvalue())
+        self.assertIn("Estimated relation ETA:", output.getvalue())
 
     def test_cli_accepts_stop_on_eta_for_qs_and_cfrac_only(self) -> None:
         for method in ("qs", "cfrac"):
@@ -272,7 +272,7 @@ class FactorizationTests(unittest.TestCase):
             algorithm.print_report(result)
 
         report = output.getvalue()
-        self.assertIn("TIME ESTIMATE (current stage-one bound)", report)
+        self.assertIn("ATTEMPT COST ESTIMATE", report)
         self.assertIn("O(B*k^2)", report)
         self.assertIn("Per-base time:", report)
         self.assertIn("Next batch (6 bases):", report)
@@ -419,7 +419,7 @@ class FactorizationTests(unittest.TestCase):
         self.assertIn("Status: interrupted", output.getvalue())
         self.assertIn("l_i values:", output.getvalue())
         self.assertIn("Execution time:", output.getvalue())
-        self.assertIn("Factor ETA: n/a", output.getvalue())
+        self.assertIn("Time to factor: n/a.", output.getvalue())
         self.assertIn("Per-base time: n/a (1/5 samples).", output.getvalue())
 
     def test_quadratic_sieve_prints_partial_report_after_keyboard_interrupt(self) -> None:
@@ -439,8 +439,8 @@ class FactorizationTests(unittest.TestCase):
         self.assertEqual(result.interval, (102, 102))
         self.assertIn("Factor-base history", output.getvalue())
         self.assertIn("Processed x range: 102..102", output.getvalue())
-        self.assertIn("Linear dependencies:", output.getvalue())
-        self.assertIn("Estimated smooth relations required", output.getvalue())
+        self.assertIn("Dependencies: GF(2).", output.getvalue())
+        self.assertIn("Smooth relations:", output.getvalue())
 
     def test_cfrac_prints_partial_report_after_keyboard_interrupt(self) -> None:
         progress = MagicMock()
@@ -467,8 +467,8 @@ class FactorizationTests(unittest.TestCase):
         self.assertGreaterEqual(len(result.relations), 1)
         self.assertIn("Factor-base history", output.getvalue())
         self.assertIn("P_i | P_i^2 mod n", output.getvalue())
-        self.assertIn("Linear dependencies:", output.getvalue())
-        self.assertIn("Estimated smooth relations required", output.getvalue())
+        self.assertIn("Dependencies: GF(2).", output.getvalue())
+        self.assertIn("Smooth relations:", output.getvalue())
 
     def test_progress_can_be_disabled_explicitly(self) -> None:
         algorithms = (
