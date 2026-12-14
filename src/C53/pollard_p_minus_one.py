@@ -179,7 +179,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                         return self._result(
                             number, divisor, current_bound, current_primes,
                             attempts, started, "success", bounds_visited, attempts_per_bound,
-                            bound_changes,
+                            bound_changes, bound_history,
                         )
 
                     if divisor == number:
