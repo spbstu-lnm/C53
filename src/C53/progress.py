@@ -74,6 +74,11 @@ class SearchProgress:
         """Return the cumulative scheduled work budget."""
         return self._bar.total
 
+    @property
+    def eta_seconds(self) -> float | None:
+        """Return the current heuristic ETA, or None until it is measurable."""
+        return self._eta_seconds()
+
     def update(self, amount: int = 1) -> None:
         """Record completed work and emit detailed metrics at a fixed interval."""
         self._work_done += amount
