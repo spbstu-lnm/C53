@@ -225,46 +225,55 @@ class FactorizationTests(unittest.TestCase):
 
     def test_p_minus_one_estimates_factor_time_from_complexity_and_samples(self) -> None:
         number = 10_007 * 10_009
-        attempt = PollardPMinusOneAttempt(
-            base=2,
-            exponents=(1, 1, 1),
-            initial_divisor=1,
-            divisor=1,
-            elapsed=0.05,
-            bound=500,
-        )
+        attempts = [
+            PollardPMinusOneAttempt(
+                base=2 + index,
+                exponents=(1, 1, 1),
+                initial_divisor=1,
+                divisor=1,
+                elapsed=0.005,
+                bound=100,
+            )
+            for index in range(5)
+        ]
         estimate = PollardPMinusOne._estimate_factor_time(
-            number, 1_000, [attempt]
+            number, 1_000, attempts
         )
 
         self.assertGreater(estimate.smoothness_probability, 0.0)
         self.assertGreater(estimate.separating_probability, 0.0)
         self.assertGreaterEqual(estimate.expected_attempts or 0, 1.0)
-        self.assertAlmostEqual(estimate.seconds_per_attempt or 0, 0.1, delta=0.005)
+        self.assertTrue(estimate.model_consistent)
+        self.assertAlmostEqual(estimate.seconds_per_attempt or 0, 0.05, delta=0.005)
         self.assertAlmostEqual(
             estimate.estimated_seconds or 0,
             (estimate.expected_attempts or 0) * (estimate.seconds_per_attempt or 0),
             delta=1e-9,
         )
-        self.assertIn("scaled linearly by B", estimate.calibration_source)
+        self.assertEqual(estimate.calibration_attempts, 5)
+        self.assertIn("normalised by B*k^2", estimate.calibration_source)
 
     def test_p_minus_one_report_explains_complexity_eta_model(self) -> None:
         algorithm = PollardPMinusOne(1_000, progress=False)
-        attempt = PollardPMinusOneAttempt(
-            base=2,
-            exponents=(1, 1, 1),
-            initial_divisor=1,
-            divisor=1,
-            elapsed=0.05,
-            bound=1_000,
+        number = 18_978_873_743_908_199_018_784_222_145_100_476_356_59
+        attempts = tuple(
+            PollardPMinusOneAttempt(
+                base=2 + index,
+                exponents=(1, 1, 1),
+                initial_divisor=1,
+                divisor=1,
+                elapsed=0.05,
+                bound=1_000,
+            )
+            for index in range(5)
         )
         result = PollardPMinusOneResult(
-            number=10_007 * 10_009,
+            number=number,
             factor=None,
             bound=1_000,
             factor_base=(2, 3, 5),
-            attempts=(attempt,),
-            elapsed=0.05,
+            attempts=attempts,
+            elapsed=0.25,
             status="interrupted",
             initial_bound=1_000,
             bounds_visited=(1_000,),
@@ -279,9 +288,52 @@ class FactorizationTests(unittest.TestCase):
         self.assertIn("ETA MODEL (heuristic, current B)", report)
         self.assertIn("O(B*k^2)", report)
         self.assertIn("Dickman rho(u)", report)
-        self.assertIn("Expected additional base attempts", report)
-        self.assertIn("Estimated time to find a factor at fixed B", report)
-        self.assertIn("recomputed after each attempt", report)
+        self.assertIn("Expected additional base attempts at fixed B", report)
+        self.assertIn("Estimated time for additional random-base trials at fixed B", report)
+        self.assertIn("Probability of observing no factor", report)
+        self.assertIn("fixed-B estimate does not predict the adaptive future sequence", report)
+
+    def test_p_minus_one_compacts_large_factor_base_history(self) -> None:
+        algorithm = PollardPMinusOne(106_932, progress=False)
+        result = PollardPMinusOneResult(
+            number=18_978_873_743_908_199_018_784_222_145_100_476_356_59,
+            factor=None,
+            bound=106_932,
+            factor_base=(),
+            attempts=(),
+            elapsed=0.0,
+            status="interrupted",
+            initial_bound=106_932,
+            bounds_visited=(106_932,),
+            base_history=((106_932, 10_191, 106_921),),
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            algorithm.print_report(result)
+        report = output.getvalue()
+
+        self.assertIn("Factor base: 10191 primes; last prime=106921.", report)
+        self.assertIn("l_i values: 10191 entries; last=(106921, 1).", report)
+        self.assertNotIn("(2, 3, 5, 7, 11", report)
+
+    def test_p_minus_one_suppresses_eta_when_history_rejects_smoothness_model(self) -> None:
+        number = 10_007 * 10_009
+        attempts = [
+            PollardPMinusOneAttempt(
+                base=2 + index,
+                exponents=(1, 1, 1),
+                initial_divisor=1,
+                divisor=1,
+                elapsed=0.01,
+                bound=100,
+            )
+            for index in range(6)
+        ]
+        estimate = PollardPMinusOne._estimate_factor_time(number, 100, attempts)
+
+        self.assertFalse(estimate.model_consistent)
+        self.assertLess(estimate.no_success_probability, 0.05)
+        self.assertIsNone(estimate.estimated_seconds)
 
     def test_p_minus_one_retunes_bound_without_switching_algorithms(self) -> None:
         number = 8051
@@ -391,7 +443,8 @@ class FactorizationTests(unittest.TestCase):
         self.assertIn("Status: interrupted", output.getvalue())
         self.assertIn("l_i (prime:exponent)", output.getvalue())
         self.assertIn("Execution time:", output.getvalue())
-        self.assertIn("Estimated time to find a factor", output.getvalue())
+        self.assertIn("Wall-clock ETA: unavailable", output.getvalue())
+        self.assertIn("insufficient timing samples", output.getvalue())
 
     def test_quadratic_sieve_prints_partial_report_after_keyboard_interrupt(self) -> None:
         progress = MagicMock()
