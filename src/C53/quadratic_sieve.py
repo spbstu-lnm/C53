@@ -251,7 +251,10 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
 
     def _print_base_history(self, result: QuadraticSieveResult) -> None:
         if not result.base_history:
-            print("Factor-base construction did not complete before interruption.")
+            if result.status == "interrupted":
+                print("Factor-base construction did not complete before interruption.")
+            else:
+                print("Sieve factor base was not built because an input shortcut or precheck applied.")
             return
         print("Factor-base history (bound, element count, last element):")
         for index, (bound, count, last) in enumerate(result.base_history):
