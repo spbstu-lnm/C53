@@ -412,8 +412,10 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         """Estimate factor time for a balanced semiprime at a fixed bound.
 
         The separating probability approximates the event that exactly one of
-        p-1 and q-1 is B-smooth. The expected base count is geometric; actual
-        performance can differ substantially for unbalanced or atypical inputs.
+        p-1 and q-1 is B-smooth. It is optimistic because it ignores random bases
+        whose powers are also 1 modulo the non-smooth side. The expected base
+        count is geometric; actual performance can differ substantially for
+        unbalanced or atypical inputs.
         """
         bit_length = number.bit_length()
         smoothness_parameter = (0.5 * log(number)) / log(bound)
@@ -582,10 +584,12 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
 
         print(
             "Limitations: this is not a guaranteed completion time. It assumes "
-            "a balanced semiprime and random factor smoothness; it approximates "
-            "the success chance by the event that exactly one p-1 is B-smooth. "
-            "The actual algorithm changes B adaptively, so the estimate is "
-            "recomputed after each attempt and each bound change."
+            "a balanced semiprime and independent random factor smoothness. "
+            "It is optimistic because it ignores bases whose powers are also "
+            "1 modulo the non-smooth factor, and it models the random-base phase "
+            "rather than the initial configured bases. The actual algorithm "
+            "changes B adaptively, so the estimate is recomputed after each "
+            "attempt and each bound change."
         )
 
     @staticmethod
