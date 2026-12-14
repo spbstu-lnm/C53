@@ -37,6 +37,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         max_attempts: int = 100,
         *,
         progress: bool | None = None,
+        stop_on_eta: bool = False,
     ):
         if bound < 2 or interval < 1 or max_attempts < 1:
             raise ValueError("bound, interval and max_attempts must be positive")
@@ -44,6 +45,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         self.interval = interval
         self.max_attempts = max_attempts
         self.progress = progress
+        self.stop_on_eta = stop_on_eta
 
     def factor(self, number: int) -> QuadraticSieveResult:
         if number < 2:
@@ -110,26 +112,30 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                     intervals[-1] = (interval_start, x)
                     progress_bar.update(1)
 
-                    if exponents is None:
-                        continue
+                    if exponents is not None:
+                        relations_needed = max(1, len(base) + 8 - len(relations))
+                        estimated_more = (
+                            relations_needed * progress_bar.n + len(relations) - 1
+                        ) // len(relations)
+                        progress_bar.set_eta_work_remaining(max(1, estimated_more))
+                        progress_bar.set_postfix(
+                            B=current_bound,
+                            intervals_done=attempt,
+                            smooth_relations=len(relations),
+                            target_relations=len(base) + 8,
+                            x=x,
+                        )
+                        factor, s, t = factor_from_relations(number, base, relations)
+                        if factor is not None:
+                            return self._result(
+                                number, factor, base, (root, x), intervals, relations,
+                                s, t, started, "success", base_history, values_checked,
+                            )
 
-                    relations_needed = max(1, len(base) + 8 - len(relations))
-                    estimated_more = (
-                        relations_needed * progress_bar.n + len(relations) - 1
-                    ) // len(relations)
-                    progress_bar.set_eta_work_remaining(max(1, estimated_more))
-                    progress_bar.set_postfix(
-                        B=current_bound,
-                        intervals_done=attempt,
-                        smooth_relations=len(relations),
-                        target_relations=len(base) + 8,
-                        x=x,
-                    )
-                    factor, s, t = factor_from_relations(number, base, relations)
-                    if factor is not None:
+                    if self.stop_on_eta and progress_bar.eta_seconds is not None:
                         return self._result(
-                            number, factor, base, (root, x), intervals, relations,
-                            s, t, started, "success", base_history, values_checked,
+                            number, None, base, (root, x), intervals, relations,
+                            None, None, started, "eta_ready", base_history, values_checked,
                         )
 
                 first_x = interval_end + 1
@@ -244,6 +250,10 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
             print("Conclusion: interrupted by the user; the x-range, sieve count and "
                   "smooth relations above reflect completed work up to interruption.")
             self._print_remaining_estimate(result)
+        elif result.status == "eta_ready":
+            print("Conclusion: stopped automatically when a measurable ETA became available; "
+                  "no factor was found in the collected relations.")
+            self._print_remaining_estimate(result)
         else:
             print("Conclusion: no non-trivial divisor was found in the scanned intervals.")
             self._print_remaining_estimate(result)
@@ -292,9 +302,11 @@ def quadratic_sieve_factor(
     max_attempts: int = 100,
     *,
     progress: bool | None = None,
+    stop_on_eta: bool = False,
 ) -> int:
     result = QuadraticSieve(
-        bound, interval, max_attempts, progress=progress
+        bound, interval, max_attempts, progress=progress,
+        stop_on_eta=stop_on_eta,
     ).factor(number)
     if result.factor is None:
         raise RuntimeError(f"quadratic sieve did not find a factor (status: {result.status})")
