@@ -176,6 +176,7 @@ class FactorizationTests(unittest.TestCase):
 
     def test_cfrac_prints_partial_report_after_keyboard_interrupt(self) -> None:
         progress = MagicMock()
+        progress.n = 1
         progress.update.side_effect = KeyboardInterrupt
         algorithm = ContinuedFractionFactorization(
             bound=2, max_iterations=10, max_attempts=2, progress=False
