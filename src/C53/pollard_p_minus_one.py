@@ -264,8 +264,11 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         print(f"Bounds visited: {result.bounds_visited}")
         for previous, current, reason in result.bound_changes:
             print(f"Bound change: {previous} -> {current}; reason: {reason}.")
+        initial_base = primes_up_to(result.initial_bound)
+        print(f"Initial factor base ({len(initial_base)} primes): "
+              f"{format_sequence(initial_base, limit=20)}")
         print(f"Final factor base B={result.bound} ({len(result.factor_base)} primes): "
-              f"{format_sequence(result.factor_base)}")
+              f"{format_sequence(result.factor_base, limit=20)}")
         final_exponents = tuple(
             (prime, self._prime_power_exponent(result.bound, prime))
             for prime in result.factor_base
