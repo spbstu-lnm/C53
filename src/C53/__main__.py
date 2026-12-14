@@ -41,8 +41,15 @@ def parse_args() -> Namespace:
         action="store_true",
         help="disable the live progress display",
     )
+    parser.add_argument(
+        "--stop-on-eta",
+        action="store_true",
+        help="stop QS or CFRAC once a measurable ETA is available and print the partial report",
+    )
 
     args = parser.parse_args()
+    if args.stop_on_eta and args.method not in ("qs", "cfrac"):
+        parser.error("--stop-on-eta is supported only for qs and cfrac")
 
     return args
 
@@ -65,10 +72,12 @@ def main() -> None:
         elif args.method == "qs":
             algorithm = QuadraticSieve(
                 args.bound, args.limit, args.attempts, progress=progress,
+                stop_on_eta=args.stop_on_eta,
             )
         elif args.method == "cfrac":
             algorithm = ContinuedFractionFactorization(
                 args.bound, args.limit, args.attempts, progress=progress,
+                stop_on_eta=args.stop_on_eta,
             )
         else:
             algorithm = PollardRho(
