@@ -22,6 +22,8 @@ python3 -m pip install -r requirements.txt
 ```console
 PYTHONPATH=src python3 -m C53 17481287273784373987 rho
 PYTHONPATH=src python3 -m C53 17481287273784373987 cfrac --bound 1000 --limit 50000
+PYTHONPATH=src python3 -m C53 17481287273784373987 qs --stop-on-eta
+PYTHONPATH=src python3 -m C53 17481287273784373987 cfrac --stop-on-eta --no-progress
 PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
 ```
 
@@ -44,6 +46,14 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
 - `--no-progress` disables the progress bar. Library users can pass
   `progress=False` to an algorithm constructor; the default `None` lets
   `tqdm` automatically detect whether the output is interactive.
+- `--stop-on-eta` is available for `qs` and `cfrac`. It stops the search as
+  soon as the progress reporter has enough elapsed-time and smooth-relation
+  data to display a measurable ETA, then prints the collected partial report
+  and the current heuristic estimate. The result status is `eta_ready`, not
+  `success`: no factorization is claimed unless a non-trivial divisor was found.
+  This option also works with `--no-progress` because ETA calculation is
+  independent of terminal rendering. The corresponding library option is
+  `stop_on_eta=True` on `QuadraticSieve` and `ContinuedFractionFactorization`.
 - On Ctrl+C, all four factorisation methods return an `interrupted` result
   and print a partial report before the CLI exits with code 130. The report
   retains completed attempts/iterations, the current factor-base history,
