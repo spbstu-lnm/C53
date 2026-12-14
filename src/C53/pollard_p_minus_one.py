@@ -275,7 +275,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             print(f"Bound change: {previous} -> {current}; reason: {reason}.")
 
         if result.base_history:
-            print("\\nPARAMETER HISTORY")
+            print("\nPARAMETER HISTORY")
             for index, (bound, count, last) in enumerate(result.base_history, start=1):
                 primes = primes_up_to(bound)
                 exponents = tuple(
@@ -283,7 +283,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                     for prime in primes
                 )
                 label = "initial" if index == 1 else f"updated stage {index}"
-                print(f"\\n{label}: B={bound}")
+                print(f"\n{label}: B={bound}")
                 print(f"Factor base ({count} primes, last={last}): "
                       f"{format_sequence(primes, limit=len(primes))}")
                 print(f"l_i (prime:exponent) for B={bound}: "
@@ -293,12 +293,12 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         else:
             print("Stage one was not run because an input shortcut or primality precheck applied.")
 
-        print("\\nStage-one exponent: M(B) = product(p_i ** l_i), "
+        print("\nStage-one exponent: M(B) = product(p_i ** l_i), "
               "where l_i = floor(log_p_i(B)).")
         print("Base-selection changes: gcd = 1 -> increase B; repeated gcd = n -> "
               "decrease B to seek a separating smoothness bound.")
 
-        print(f"\\nBase attempts: {len(result.attempts)}")
+        print(f"\nBase attempts: {len(result.attempts)}")
         print("Attempt | B | a | gcd(a,n) | gcd(a^M-1,n) | elapsed | state")
         successful_attempts = []
         for index, attempt in enumerate(result.attempts, start=1):
@@ -321,7 +321,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                 divisor = attempt.divisor if attempt.divisor is not None else attempt.initial_divisor
                 print(f"  a={attempt.base}, B={attempt.bound}, gcd={divisor}")
 
-        print(f"\\nStatus: {result.status}")
+        print(f"\nStatus: {result.status}")
         print(f"Execution time: {result.elapsed:.6f} s")
         if result.factor is not None:
             print(f"Factorization: {result.number} = {result.factor} * {result.number // result.factor}")
