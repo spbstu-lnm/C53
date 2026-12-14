@@ -1,6 +1,7 @@
 """Pollard's p-1 integer factorisation method with adaptive stage-one bounds."""
 
 from dataclasses import dataclass
+from math import ceil, isfinite, log
 from random import Random
 from time import perf_counter
 
@@ -35,6 +36,63 @@ class PollardPMinusOneResult:
     attempts_per_bound: int = 0
     bound_changes: tuple[tuple[int, int, str], ...] = ()
     base_history: tuple[tuple[int, int, int | None], ...] = ()
+
+
+@dataclass(frozen=True)
+class PollardPMinusOneTimeEstimate:
+    """Heuristic factor-time estimate for the current stage-one bound."""
+
+    smoothness_parameter: float
+    smoothness_probability: float
+    separating_probability: float
+    expected_attempts: float | None
+    seconds_per_attempt: float | None
+    estimated_seconds: float | None
+    calibration_attempts: int
+    calibration_source: str
+
+
+def _dickman_rho(parameter: float) -> float:
+    """Numerically approximate the Dickman-de Bruijn rho function."""
+    if parameter <= 1.0:
+        return 1.0
+
+    step = 0.01
+    steps_per_unit = round(1.0 / step)
+    target_steps = ceil(parameter / step)
+    values = [1.0] * (steps_per_unit + 1)
+
+    def delayed_value(argument: float) -> float:
+        if argument <= 1.0:
+            return 1.0
+        position = argument / step
+        left = int(position)
+        fraction = position - left
+        if left + 1 >= len(values):
+            return values[-1]
+        return values[left] * (1.0 - fraction) + values[left + 1] * fraction
+
+    def derivative(argument: float) -> float:
+        return -delayed_value(argument - 1.0) / argument
+
+    for index in range(steps_per_unit, target_steps):
+        argument = index * step
+        value = values[index]
+        k1 = derivative(argument)
+        k2 = derivative(argument + step / 2.0)
+        k3 = derivative(argument + step / 2.0)
+        k4 = derivative(argument + step)
+        next_value = value + step * (k1 + 2 * k2 + 2 * k3 + k4) / 6.0
+        values.append(max(0.0, next_value))
+        if values[-1] < 1e-300:
+            return 0.0
+
+    position = parameter / step
+    left = int(position)
+    fraction = position - left
+    if left + 1 >= len(values):
+        return values[-1]
+    return values[left] * (1.0 - fraction) + values[left + 1] * fraction
 
 
 class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
@@ -168,11 +226,21 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                     current_base = None
                     stage_attempts += 1
                     progress_bar.update(1)
+                    estimate = self._estimate_factor_time(number, current_bound, attempts)
+                    self._set_progress_eta(progress_bar, estimate, started)
                     progress_bar.set_postfix(
                         B=current_bound,
                         bases=len(attempts),
                         batch_progress=f"{stage_attempts}/{attempts_per_bound}",
                         full_gcds=full_gcd_failures,
+                        p_separating=(
+                            f"{estimate.separating_probability:.3e}"
+                            if estimate.separating_probability > 0 else "n/a"
+                        ),
+                        expected_bases=(
+                            f"{estimate.expected_attempts:.2e}"
+                            if estimate.expected_attempts is not None else "n/a"
+                        ),
                     )
 
                     if 1 < divisor < number:
@@ -335,28 +403,189 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         self._print_remaining_estimate(result)
         print("=" * 78)
 
-    def _print_remaining_estimate(self, result: PollardPMinusOneResult) -> None:
-        completed = [attempt for attempt in result.attempts if attempt.completed]
-        current_stage = [attempt for attempt in completed if attempt.bound == result.bound]
-        sample = current_stage or completed
-        if sample:
-            average = sum(attempt.elapsed for attempt in sample) / len(sample)
-            qualifier = "at the final B" if current_stage else "across completed stages"
-            print(f"Measured speed {qualifier}: {1 / average:.2f} base attempts/s.")
-            if result.attempts_per_bound:
-                next_batch_time = average * result.attempts_per_bound
-                print(
-                    f"Estimated time for the next batch "
-                    f"({result.attempts_per_bound} bases at the current stage): "
-                    f"{next_batch_time:.3f} s."
-                )
+    @staticmethod
+    def _estimate_factor_time(
+        number: int,
+        bound: int,
+        attempts: tuple[PollardPMinusOneAttempt, ...] | list[PollardPMinusOneAttempt],
+    ) -> PollardPMinusOneTimeEstimate:
+        """Estimate factor time for a balanced semiprime at a fixed bound.
+
+        The separating probability approximates the event that exactly one of
+        p-1 and q-1 is B-smooth. The expected base count is geometric; actual
+        performance can differ substantially for unbalanced or atypical inputs.
+        """
+        bit_length = number.bit_length()
+        smoothness_parameter = (0.5 * log(number)) / log(bound)
+        smoothness_probability = _dickman_rho(smoothness_parameter)
+        separating_probability = 2.0 * smoothness_probability * (
+            1.0 - smoothness_probability
+        )
+        expected_attempts = (
+            1.0 / separating_probability if separating_probability > 0 else None
+        )
+
+        completed = [
+            attempt
+            for attempt in attempts
+            if attempt.completed
+            and attempt.divisor is not None
+            and attempt.elapsed > 0
+            and attempt.bound >= 2
+            and not (
+                attempt.initial_divisor is not None
+                and 1 < attempt.initial_divisor < number
+            )
+        ]
+        current_bound_samples = [
+            attempt for attempt in completed if attempt.bound == bound
+        ]
+        samples = current_bound_samples or completed
+        if current_bound_samples:
+            calibration_source = f"{len(samples)} completed attempt(s) at current B"
+        elif samples:
+            calibration_source = (
+                f"{len(samples)} completed attempt(s), scaled linearly by B"
+            )
         else:
-            print("Measured base-attempt speed: unavailable (no completed base run).")
+            calibration_source = "no completed stage-one attempt"
+
+        seconds_per_attempt = None
+        estimated_seconds = None
+        if samples:
+            # One stage-one exponentiation needs O(log M(B)) = O(B) modular
+            # multiplications. With k-bit operands and classical multiplication,
+            # this is O(B * k^2) bit operations. Calibrate that proxy using runs.
+            complexity_units = bound * bit_length * bit_length
+            measured_coefficients = [
+                attempt.elapsed / (
+                    attempt.bound * bit_length * bit_length
+                )
+                for attempt in samples
+            ]
+            seconds_per_unit = sum(measured_coefficients) / len(measured_coefficients)
+            seconds_per_attempt = seconds_per_unit * complexity_units
+            if expected_attempts is not None:
+                candidate = expected_attempts * seconds_per_attempt
+                if isfinite(candidate):
+                    estimated_seconds = candidate
+
+        return PollardPMinusOneTimeEstimate(
+            smoothness_parameter=smoothness_parameter,
+            smoothness_probability=smoothness_probability,
+            separating_probability=separating_probability,
+            expected_attempts=expected_attempts,
+            seconds_per_attempt=seconds_per_attempt,
+            estimated_seconds=estimated_seconds,
+            calibration_attempts=len(samples),
+            calibration_source=calibration_source,
+        )
+
+    @staticmethod
+    def _set_progress_eta(
+        progress_bar,
+        estimate: PollardPMinusOneTimeEstimate,
+        started: float,
+    ) -> None:
+        """Translate the wall-clock estimate into the progress bar's work units."""
+        elapsed = perf_counter() - started
+        if (
+            estimate.estimated_seconds is None
+            or progress_bar.n <= 0
+            or elapsed <= 0
+        ):
+            progress_bar.set_eta_work_remaining(None)
+            return
+        work_remaining = estimate.estimated_seconds * progress_bar.n / elapsed
+        if not isfinite(work_remaining):
+            progress_bar.set_eta_work_remaining(None)
+            return
+        progress_bar.set_eta_work_remaining(work_remaining)
+
+    def _print_remaining_estimate(self, result: PollardPMinusOneResult) -> None:
+        if result.factor is not None:
+            print("Remaining-time estimate: not applicable; a factor was found.")
+            return
+        if result.status == "prime":
+            print("Remaining-time estimate: not applicable; primality precheck stopped stage one.")
+            return
+
+        estimate = self._estimate_factor_time(
+            result.number, result.bound, result.attempts
+        )
+        bit_length = result.number.bit_length()
+        complexity_units = result.bound * bit_length * bit_length
+
+        print("ETA MODEL (heuristic, current B)")
+        print(f"n bit length k: {bit_length}")
         print(
-            "Estimated time to find a factor: unavailable. The success probability "
-            "depends on the unknown smoothness of p-1 for the non-trivial factors; "
-            "the stage-one complexity per base grows with log(M(B)) = Theta(B), "
-            "but this does not determine how many bases or bounds are required."
+            f"Stage-one exponent M(B)=lcm(1,...,B); log2(M(B)) is approximately "
+            f"B/ln(2) = {result.bound / log(2):.3e}."
+        )
+        print(
+            f"Per base: O(B) modular multiplications; with classical k-bit "
+            f"multiplication the bit complexity is O(B*k^2). "
+            f"Current complexity proxy B*k^2 = {complexity_units:.3e}."
+        )
+        print(
+            "Smoothness model: assume n=p*q with p and q near sqrt(n), "
+            "and treat p-1 and q-1 as independent random integers."
+        )
+        print(
+            f"u = ln(sqrt(n))/ln(B) = {estimate.smoothness_parameter:.4f}; "
+            f"Dickman rho(u) = {estimate.smoothness_probability:.6e}."
+        )
+        print(
+            "Approximate probability that exactly one of p-1 and q-1 is "
+            f"B-smooth: {estimate.separating_probability:.6e}."
+        )
+        if estimate.expected_attempts is None:
+            print(
+                "Expected number of bases at this B: unavailable; the model "
+                "predicts a negligible separating probability. The adaptive "
+                "bound changes are expected to move the search to another B."
+            )
+        else:
+            print(
+                f"Expected additional base attempts at fixed B: "
+                f"{estimate.expected_attempts:.3e}."
+            )
+
+        if estimate.seconds_per_attempt is None:
+            print(
+                "Wall-clock ETA: unavailable until at least one complete "
+                "stage-one base attempt provides a timing calibration."
+            )
+        else:
+            print(
+                f"Estimated time per base at B={result.bound}: "
+                f"{estimate.seconds_per_attempt:.6e} s "
+                f"(calibration: {estimate.calibration_source})."
+            )
+            if estimate.estimated_seconds is None:
+                print(
+                    "Estimated time to find a factor at fixed B: too large for "
+                    "a stable floating-point estimate."
+                )
+            else:
+                print(
+                    f"Estimated time to find a factor at fixed B: "
+                    f"{estimate.estimated_seconds:.6e} s."
+                )
+            if result.attempts_per_bound:
+                batch_seconds = estimate.seconds_per_attempt * result.attempts_per_bound
+                print(
+                    f"Estimated time for one configured batch "
+                    f"({result.attempts_per_bound} bases at this B): "
+                    f"{batch_seconds:.6e} s."
+                )
+
+        print(
+            "Limitations: this is not a guaranteed completion time. It assumes "
+            "a balanced semiprime and random factor smoothness; it approximates "
+            "the success chance by the event that exactly one p-1 is B-smooth. "
+            "The actual algorithm changes B adaptively, so the estimate is "
+            "recomputed after each attempt and each bound change."
         )
 
     @staticmethod
