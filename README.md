@@ -44,8 +44,11 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
   one of `p-1` and `q-1` is `B`-smooth using the Dickman function, then combines
   the expected number of random bases with a measured per-base time scaled by
   the `O(B*k^2)` classical bit-complexity proxy (`k = bit_length(n)`). This
-  estimate assumes a balanced semiprime and independent random smoothness; it
-  is recalculated when `B` changes and is not a completion guarantee.
+  estimate assumes a balanced semiprime and independent random smoothness.
+  It is optimistic because it ignores bases whose powers are also 1 modulo the
+  non-smooth factor, and it models the random-base phase rather than the
+  initial configured bases. It is recalculated when `B` changes and is not a
+  completion guarantee.
 - `--no-progress` disables the progress bar. Library users can pass
   `progress=False` to an algorithm constructor; the default `None` lets
   `tqdm` automatically detect whether the output is interactive.
