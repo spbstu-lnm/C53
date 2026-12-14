@@ -76,8 +76,10 @@ def main() -> None:
                 progress=progress,
             )
 
-        algorithm.execute(args.number)
-    
+        result = algorithm.execute(args.number)
+        if result.status == "interrupted":
+            exit(130)
+
     except KeyboardInterrupt:
         print("\nCaught keyboard interrupt. Exiting...", file=stderr)
         exit(130)
