@@ -5,6 +5,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
+from C53.__main__ import parse_args
 from C53.continued_fraction import ContinuedFractionFactorization
 from C53.factorization_algorithm import FactorizationAlgorithm
 from C53.pollard_p_minus_one import (
@@ -135,6 +136,86 @@ class FactorizationTests(unittest.TestCase):
                 self.assert_valid_factor(number, result.factor)
                 self.assertEqual(result.status, "success")
 
+    def test_qs_stops_when_eta_becomes_available(self) -> None:
+        progress = MagicMock()
+        progress.n = 0
+        progress.eta_seconds = None
+
+        def update(amount: int = 1) -> None:
+            progress.n += amount
+
+        def set_eta(work_units: float | None) -> None:
+            progress.eta_seconds = 1.0 if work_units is not None else None
+
+        progress.update.side_effect = update
+        progress.set_eta_work_remaining.side_effect = set_eta
+        algorithm = QuadraticSieve(
+            bound=2, interval=10, max_attempts=2,
+            progress=False, stop_on_eta=True,
+        )
+        output = StringIO()
+        with (
+            patch("C53.quadratic_sieve.create_progress_bar", return_value=progress),
+            patch("C53.quadratic_sieve.factor_over_base",
+                  side_effect=lambda value, base: [0] * len(base)),
+            patch("C53.quadratic_sieve.factor_from_relations",
+                  return_value=(None, None, None)),
+            redirect_stdout(output),
+        ):
+            result = algorithm.execute(10_403)
+
+        self.assertEqual(result.status, "eta_ready")
+        self.assertEqual(result.values_checked, 1)
+        self.assertGreaterEqual(len(result.relations), 1)
+        self.assertIn("stopped automatically when a measurable ETA", output.getvalue())
+        self.assertIn("Estimated time to collect them", output.getvalue())
+
+    def test_cfrac_stops_when_eta_becomes_available(self) -> None:
+        progress = MagicMock()
+        progress.n = 0
+        progress.eta_seconds = None
+
+        def update(amount: int = 1) -> None:
+            progress.n += amount
+
+        def set_eta(work_units: float | None) -> None:
+            progress.eta_seconds = 1.0 if work_units is not None else None
+
+        progress.update.side_effect = update
+        progress.set_eta_work_remaining.side_effect = set_eta
+        algorithm = ContinuedFractionFactorization(
+            bound=2, max_iterations=10, max_attempts=2,
+            progress=False, stop_on_eta=True,
+        )
+        output = StringIO()
+        with (
+            patch("C53.continued_fraction.create_progress_bar", return_value=progress),
+            patch("C53.continued_fraction.factor_over_base",
+                  side_effect=lambda value, base: [0] * len(base)),
+            patch("C53.continued_fraction.factor_from_relations",
+                  return_value=(None, None, None)),
+            redirect_stdout(output),
+        ):
+            result = algorithm.execute(10_403)
+
+        self.assertEqual(result.status, "eta_ready")
+        self.assertEqual(result.convergents_examined, 1)
+        self.assertGreaterEqual(len(result.relations), 1)
+        self.assertIn("stopped automatically when a measurable ETA", output.getvalue())
+        self.assertIn("Estimated time to collect them", output.getvalue())
+
+    def test_cli_accepts_stop_on_eta_for_qs_and_cfrac_only(self) -> None:
+        for method in ("qs", "cfrac"):
+            with self.subTest(method=method), patch(
+                "sys.argv", ["C53", "10403", method, "--stop-on-eta"]
+            ):
+                self.assertTrue(parse_args().stop_on_eta)
+
+        with patch("sys.argv", ["C53", "10403", "rho", "--stop-on-eta"]):
+            with self.assertRaises(SystemExit) as error:
+                parse_args()
+        self.assertEqual(error.exception.code, 2)
+
     def test_p_minus_one_retunes_bound_without_switching_algorithms(self) -> None:
         number = 8051
         result = PollardPMinusOne(1_000, progress=False).factor(number)
@@ -247,6 +328,7 @@ class FactorizationTests(unittest.TestCase):
 
     def test_quadratic_sieve_prints_partial_report_after_keyboard_interrupt(self) -> None:
         progress = MagicMock()
+        progress.eta_seconds = None
         progress.update.side_effect = KeyboardInterrupt
         algorithm = QuadraticSieve(bound=2, interval=10, max_attempts=2, progress=False)
         output = StringIO()
@@ -267,6 +349,7 @@ class FactorizationTests(unittest.TestCase):
     def test_cfrac_prints_partial_report_after_keyboard_interrupt(self) -> None:
         progress = MagicMock()
         progress.n = 1
+        progress.eta_seconds = None
         progress.update.side_effect = KeyboardInterrupt
         algorithm = ContinuedFractionFactorization(
             bound=2, max_iterations=10, max_attempts=2, progress=False
