@@ -312,13 +312,12 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
             return
         print("Factor-base history (bound, element count, last element):")
         for index, (bound, count, last) in enumerate(result.base_history):
-            base = factor_base(result.number, bound)
             label = "initial" if index == 0 else "updated"
             if count <= 20:
+                base = factor_base(result.number, bound)
                 print(f"{label} base at B={bound}: {format_sequence(base, limit=20)}")
             else:
-                print(f"{label} base at B={bound}: {count} elements; "
-                      f"last={last}; sample={format_sequence(base)}")
+                print(f"{label} base at B={bound}: {count} elements; last={last}")
 
     def _print_remaining_estimate(self, result: ContinuedFractionResult) -> None:
         target_relations = len(result.factor_base) + 8
