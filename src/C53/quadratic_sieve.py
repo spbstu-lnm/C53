@@ -61,8 +61,8 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
             return self._result(number, root, (), (root, root), (), (), root, root, started, "success")
 
         current_bound = self.bound
-        base = factor_base(number, current_bound)
-        base_history = [self._base_summary(current_bound, base)]
+        base: list[int] = []
+        base_history: list[tuple[int, int, int | None]] = []
         relations: list[SmoothRelation] = []
         intervals: list[tuple[int, int]] = []
         first_x = root
@@ -78,6 +78,8 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         )
 
         try:
+            base = factor_base(number, current_bound)
+            base_history.append(self._base_summary(current_bound, base))
             while True:
                 interval_start = first_x
                 interval_end = interval_start + self.interval - 1
@@ -249,7 +251,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
 
     def _print_base_history(self, result: QuadraticSieveResult) -> None:
         if not result.base_history:
-            print(f"Factor base: {format_sequence(result.factor_base)}")
+            print("Factor-base construction did not complete before interruption.")
             return
         print("Factor-base history (bound, element count, last element):")
         for index, (bound, count, last) in enumerate(result.base_history):
