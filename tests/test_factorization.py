@@ -7,8 +7,17 @@ from unittest.mock import MagicMock, patch
 
 from C53.continued_fraction import ContinuedFractionFactorization
 from C53.factorization_algorithm import FactorizationAlgorithm
-from C53.pollard_p_minus_one import PollardPMinusOne
-from C53.pollard_rho import PollardRho, pollard_rho
+from C53.pollard_p_minus_one import (
+    PollardPMinusOne,
+    PollardPMinusOneAttempt,
+    PollardPMinusOneResult,
+)
+from C53.pollard_rho import (
+    PollardRho,
+    PollardRhoResult,
+    RhoAttempt,
+    pollard_rho,
+)
 from C53.progress import create_progress_bar
 from C53.quadratic_sieve import QuadraticSieve
 
@@ -31,6 +40,87 @@ class FactorizationTests(unittest.TestCase):
         for number, factor in cases:
             with self.subTest(number=number):
                 self.assert_valid_factor(number, factor)
+
+    def test_pollard_rho_report_recomputes_exact_gcd_for_each_displayed_pair(self) -> None:
+        attempt = RhoAttempt(
+            start=2,
+            constant=1,
+            first_steps=[(1, 83, 0)],
+            last_steps=[(1, 83, 0)],
+            divisor=83,
+            elapsed=0.01,
+            iterations=1,
+        )
+        result = PollardRhoResult(
+            number=8051,
+            factor=83,
+            attempts=[attempt],
+            elapsed=0.01,
+            status="success",
+            mapping="f(x) = (x^2 + k) mod n",
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            PollardRho().print_report(result)
+
+        report = output.getvalue()
+        self.assertIn("1 | 83 | 0 | 83", report)
+        self.assertIn("Attempt batch-GCD result: 83", report)
+        self.assertIn("Brent algorithm with batched GCD", report)
+
+    def test_p_minus_one_prints_complete_parameter_and_attempt_history(self) -> None:
+        algorithm = PollardPMinusOne(100, progress=False)
+        primes_100 = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47,
+                      53, 59, 61, 67, 71, 73, 79, 83, 89, 97)
+        primes_50 = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47)
+        exponents_100 = tuple(
+            (prime, algorithm._prime_power_exponent(100, prime)) for prime in primes_100
+        )
+        exponents_50 = tuple(
+            (prime, algorithm._prime_power_exponent(50, prime)) for prime in primes_50
+        )
+        attempts = tuple(
+            PollardPMinusOneAttempt(
+                base=1_001 + index,
+                exponents=exponents_100 if index <= 6 else exponents_50,
+                initial_divisor=1,
+                divisor=None if index == 12 else 1,
+                elapsed=0.01 * index,
+                bound=100 if index <= 6 else 50,
+                completed=index != 12,
+            )
+            for index in range(1, 13)
+        )
+        result = PollardPMinusOneResult(
+            number=8_051,
+            factor=None,
+            bound=50,
+            factor_base=primes_50,
+            attempts=attempts,
+            elapsed=2.0,
+            status="interrupted",
+            initial_bound=100,
+            bounds_visited=(100, 50),
+            attempts_per_bound=6,
+            bound_changes=((100, 50, "three consecutive full gcds"),),
+            base_history=((100, len(primes_100), primes_100[-1]),
+                          (50, len(primes_50), primes_50[-1])),
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            algorithm.print_report(result)
+
+        report = output.getvalue()
+        self.assertIn("Factor base (25 primes, last=97): " + str(primes_100), report)
+        self.assertIn("Factor base (15 primes, last=47): " + str(primes_50), report)
+        self.assertIn("l_i (prime:exponent) for B=100:", report)
+        self.assertIn("l_i (prime:exponent) for B=50:", report)
+        self.assertIn("Bound change: 100 -> 50", report)
+        self.assertIn("6 | 100 | 1007 |", report)
+        self.assertIn("12 | 50 | 1013 |", report)
+        self.assertNotIn("... (total:", report)
+        self.assertEqual(report.count(" | completed"), 11)
+        self.assertIn("| interrupted", report)
 
     def test_all_methods_factor_documented_20_digit_number(self) -> None:
         number = 17_481_287_273_784_373_987
