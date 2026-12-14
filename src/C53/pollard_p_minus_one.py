@@ -273,67 +273,67 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         print(f"Bounds visited: {result.bounds_visited}")
         for previous, current, reason in result.bound_changes:
             print(f"Bound change: {previous} -> {current}; reason: {reason}.")
+
         if result.base_history:
-            print("Factor-base history (bound, prime count, last prime):")
-            for index, (bound, count, last) in enumerate(result.base_history):
-                label = "initial" if index == 0 else "updated"
-                if count <= 20:
-                    print(f"{label} base at B={bound}: "
-                          f"{format_sequence(primes_up_to(bound), limit=20)}")
-                else:
-                    print(f"{label} base at B={bound}: {count} primes; last={last}")
-            print(f"Final factor base B={result.bound} ({len(result.factor_base)} primes): "
-                  f"{format_sequence(result.factor_base, limit=20)}")
-            final_exponents = tuple(
-                (prime, self._prime_power_exponent(result.bound, prime))
-                for prime in result.factor_base
-            )
-            print(f"Final-stage l_i (prime:exponent): {format_sequence(final_exponents)}")
+            print("\\nPARAMETER HISTORY")
+            for index, (bound, count, last) in enumerate(result.base_history, start=1):
+                primes = primes_up_to(bound)
+                exponents = tuple(
+                    (prime, self._prime_power_exponent(bound, prime))
+                    for prime in primes
+                )
+                label = "initial" if index == 1 else f"updated stage {index}"
+                print(f"\\n{label}: B={bound}")
+                print(f"Factor base ({count} primes, last={last}): "
+                      f"{format_sequence(primes, limit=len(primes))}")
+                print(f"l_i (prime:exponent) for B={bound}: "
+                      f"{format_sequence(exponents, limit=len(exponents))}")
         elif result.status == "interrupted":
             print("The initial prime base was not fully constructed before interruption.")
         else:
             print("Stage one was not run because an input shortcut or primality precheck applied.")
-        print("Stage-one exponent: M(B) = product(p_i ** l_i), "
+
+        print("\\nStage-one exponent: M(B) = product(p_i ** l_i), "
               "where l_i = floor(log_p_i(B)).")
         print("Base-selection changes: gcd = 1 -> increase B; repeated gcd = n -> "
               "decrease B to seek a separating smoothness bound.")
 
-        print(f"Base attempts: {len(result.attempts)}")
-        print("Attempt | B | a | gcd(a,n) | gcd(a^M-1,n) | elapsed | l_i (prime:exponent)")
-        for index, attempt in self._sample_attempts(result.attempts):
-            exponents = tuple(zip(
-                primes_up_to(attempt.bound)[:len(attempt.exponents)],
-                attempt.exponents,
-            ))
+        print(f"\\nBase attempts: {len(result.attempts)}")
+        print("Attempt | B | a | gcd(a,n) | gcd(a^M-1,n) | elapsed | state")
+        successful_attempts = []
+        for index, attempt in enumerate(result.attempts, start=1):
+            state = "interrupted" if not attempt.completed else "completed"
+            if (
+                (attempt.initial_divisor is not None and 1 < attempt.initial_divisor < result.number)
+                or (attempt.divisor is not None and 1 < attempt.divisor < result.number)
+            ):
+                state = "success"
+                successful_attempts.append(attempt)
             print(
                 f"{index:>7} | {attempt.bound} | {attempt.base} | "
                 f"{attempt.initial_divisor} | {attempt.divisor} | "
-                f"{attempt.elapsed:.6f}s | {format_sequence(exponents)}"
-                + ("" if attempt.completed else " [interrupted during this base]")
+                f"{attempt.elapsed:.6f}s | {state}"
             )
 
-        print(f"Status: {result.status}")
+        if successful_attempts:
+            print("Successful base(s):")
+            for attempt in successful_attempts:
+                divisor = attempt.divisor if attempt.divisor is not None else attempt.initial_divisor
+                print(f"  a={attempt.base}, B={attempt.bound}, gcd={divisor}")
+
+        print(f"\\nStatus: {result.status}")
         print(f"Execution time: {result.elapsed:.6f} s")
         if result.factor is not None:
             print(f"Factorization: {result.number} = {result.factor} * {result.number // result.factor}")
             print("Conclusion: a non-trivial gcd was found.")
         elif result.status == "interrupted":
-            print("Conclusion: interrupted by the user; the attempts above are the completed "
-                  "and partially completed base runs retained at interruption.")
+            print("Conclusion: interrupted by the user; the complete parameter history and all "
+                  "completed and partially completed base runs are shown above.")
         else:
             print("No non-trivial divisor was found; this does not prove primality.")
 
         self._print_remaining_estimate(result)
         print("=" * 78)
-
-    @staticmethod
-    def _sample_attempts(
-        attempts: tuple[PollardPMinusOneAttempt, ...],
-    ) -> list[tuple[int, PollardPMinusOneAttempt]]:
-        indexed = list(enumerate(attempts, 1))
-        if len(indexed) <= 10:
-            return indexed
-        return indexed[:5] + indexed[-5:]
 
     def _print_remaining_estimate(self, result: PollardPMinusOneResult) -> None:
         completed = [attempt for attempt in result.attempts if attempt.completed]
