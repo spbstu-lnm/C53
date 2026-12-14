@@ -1,7 +1,8 @@
 """Pollard's p-1 integer factorisation method with adaptive stage-one bounds."""
 
 from dataclasses import dataclass
-from math import ceil, isfinite, log
+from math import ceil, exp, isfinite, log, log1p
+from statistics import median
 from random import Random
 from time import perf_counter
 
@@ -50,6 +51,8 @@ class PollardPMinusOneTimeEstimate:
     estimated_seconds: float | None
     calibration_attempts: int
     calibration_source: str
+    no_success_probability: float
+    model_consistent: bool
 
 
 def _dickman_rho(parameter: float) -> float:
@@ -345,17 +348,23 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         if result.base_history:
             print("\nPARAMETER HISTORY")
             for index, (bound, count, last) in enumerate(result.base_history, start=1):
-                primes = primes_up_to(bound)
-                exponents = tuple(
-                    (prime, self._prime_power_exponent(bound, prime))
-                    for prime in primes
-                )
                 label = "initial" if index == 1 else f"updated stage {index}"
                 print(f"\n{label}: B={bound}")
-                print(f"Factor base ({count} primes, last={last}): "
-                      f"{format_sequence(primes, limit=len(primes))}")
-                print(f"l_i (prime:exponent) for B={bound}: "
-                      f"{format_sequence(exponents, limit=len(exponents))}")
+                if count <= 20:
+                    primes = primes_up_to(bound)
+                    exponents = tuple(
+                        (prime, self._prime_power_exponent(bound, prime))
+                        for prime in primes
+                    )
+                    print(f"Factor base ({count} primes): {format_sequence(primes, limit=20)}")
+                    print(f"l_i (prime:exponent): {format_sequence(exponents, limit=20)}")
+                else:
+                    print(f"Factor base: {count} primes; last prime={last}.")
+                    last_exponent = self._prime_power_exponent(bound, last) if last else None
+                    print(
+                        f"l_i values: {count} entries; "
+                        f"last=({last}, {last_exponent})."
+                    )
         elif result.status == "interrupted":
             print("The initial prime base was not fully constructed before interruption.")
         else:
@@ -411,11 +420,9 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
     ) -> PollardPMinusOneTimeEstimate:
         """Estimate factor time for a balanced semiprime at a fixed bound.
 
-        The separating probability approximates the event that exactly one of
-        p-1 and q-1 is B-smooth. It is optimistic because it ignores random bases
-        whose powers are also 1 modulo the non-smooth side. The expected base
-        count is geometric; actual performance can differ substantially for
-        unbalanced or atypical inputs.
+        The Dickman model is checked against the complete observed failure
+        history. If that history is too unlikely under the model, no factor-time
+        ETA is reported for this input.
         """
         bit_length = number.bit_length()
         smoothness_parameter = (0.5 * log(number)) / log(bound)
@@ -424,7 +431,8 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             1.0 - smoothness_probability
         )
         expected_attempts = (
-            1.0 / separating_probability if separating_probability > 0 else None
+            1.0 / separating_probability
+            if 0.0 < separating_probability <= 1.0 else None
         )
 
         completed = [
@@ -438,39 +446,60 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                 attempt.initial_divisor is not None
                 and 1 < attempt.initial_divisor < number
             )
+            and not (1 < attempt.divisor < number)
         ]
-        current_bound_samples = [
-            attempt for attempt in completed if attempt.bound == bound
-        ]
-        samples = current_bound_samples or completed
-        if current_bound_samples:
-            calibration_source = f"{len(samples)} completed attempt(s) at current B"
-        elif samples:
+
+        # A model that predicts a factor should almost certainly have found one
+        # after a long unsuccessful history. Use the probability of observing
+        # all completed failures as a consistency check, even when B changed.
+        log_no_success = 0.0
+        for attempt in completed:
+            u = (0.5 * log(number)) / log(attempt.bound)
+            rho = _dickman_rho(u)
+            probability = min(1.0, max(0.0, 2.0 * rho * (1.0 - rho)))
+            if probability >= 1.0:
+                log_no_success = float("-inf")
+                break
+            if probability > 0.0:
+                log_no_success += log1p(-probability)
+        no_success_probability = (
+            exp(log_no_success) if log_no_success > -745.0 else 0.0
+        )
+        model_consistent = no_success_probability >= 0.05
+
+        # Use the median of recent attempts after normalising by O(B*k^2).
+        # Requiring several observations prevents one unusually fast pow()
+        # from creating a deceptively small wall-clock ETA.
+        recent = completed[-20:]
+        minimum_calibration_attempts = 5
+        if len(recent) >= minimum_calibration_attempts:
             calibration_source = (
-                f"{len(samples)} completed attempt(s), scaled linearly by B"
+                f"median of the last {len(recent)} completed attempts, "
+                "normalised by B*k^2"
+            )
+            coefficients = [
+                attempt.elapsed / (attempt.bound * bit_length * bit_length)
+                for attempt in recent
+            ]
+            seconds_per_attempt = median(coefficients) * (
+                bound * bit_length * bit_length
             )
         else:
-            calibration_source = "no completed stage-one attempt"
+            calibration_source = (
+                f"insufficient timing samples ({len(recent)}/"
+                f"{minimum_calibration_attempts} completed attempts)"
+            )
+            seconds_per_attempt = None
 
-        seconds_per_attempt = None
         estimated_seconds = None
-        if samples:
-            # One stage-one exponentiation needs O(log M(B)) = O(B) modular
-            # multiplications. With k-bit operands and classical multiplication,
-            # this is O(B * k^2) bit operations. Calibrate that proxy using runs.
-            complexity_units = bound * bit_length * bit_length
-            measured_coefficients = [
-                attempt.elapsed / (
-                    attempt.bound * bit_length * bit_length
-                )
-                for attempt in samples
-            ]
-            seconds_per_unit = sum(measured_coefficients) / len(measured_coefficients)
-            seconds_per_attempt = seconds_per_unit * complexity_units
-            if expected_attempts is not None:
-                candidate = expected_attempts * seconds_per_attempt
-                if isfinite(candidate):
-                    estimated_seconds = candidate
+        if (
+            model_consistent
+            and expected_attempts is not None
+            and seconds_per_attempt is not None
+        ):
+            candidate = expected_attempts * seconds_per_attempt
+            if isfinite(candidate):
+                estimated_seconds = candidate
 
         return PollardPMinusOneTimeEstimate(
             smoothness_parameter=smoothness_parameter,
@@ -479,8 +508,10 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             expected_attempts=expected_attempts,
             seconds_per_attempt=seconds_per_attempt,
             estimated_seconds=estimated_seconds,
-            calibration_attempts=len(samples),
+            calibration_attempts=len(recent),
             calibration_source=calibration_source,
+            no_success_probability=no_success_probability,
+            model_consistent=model_consistent,
         )
 
     @staticmethod
@@ -489,10 +520,11 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         estimate: PollardPMinusOneTimeEstimate,
         started: float,
     ) -> None:
-        """Translate the wall-clock estimate into the progress bar's work units."""
+        """Translate a credible wall-clock estimate into progress work units."""
         elapsed = perf_counter() - started
         if (
-            estimate.estimated_seconds is None
+            not estimate.model_consistent
+            or estimate.estimated_seconds is None
             or progress_bar.n <= 0
             or elapsed <= 0
         ):
@@ -541,7 +573,16 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             "Approximate probability that exactly one of p-1 and q-1 is "
             f"B-smooth: {estimate.separating_probability:.6e}."
         )
-        if estimate.expected_attempts is None:
+        print(
+            "Probability of observing no factor in the completed attempt "
+            f"history under this model: {estimate.no_success_probability:.6e}."
+        )
+        if not estimate.model_consistent:
+            print(
+                "Model check: inconsistent with the observed failures "
+                "(probability below 5%); factor-time ETA is suppressed for this input."
+            )
+        elif estimate.expected_attempts is None:
             print(
                 "Expected number of bases at this B: unavailable; the model "
                 "predicts a negligible separating probability. The adaptive "
@@ -549,14 +590,14 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             )
         else:
             print(
-                f"Expected additional base attempts at fixed B: "
+                f"Expected additional base attempts at fixed B under the model: "
                 f"{estimate.expected_attempts:.3e}."
             )
 
         if estimate.seconds_per_attempt is None:
             print(
-                "Wall-clock ETA: unavailable until at least one complete "
-                "stage-one base attempt provides a timing calibration."
+                f"Wall-clock ETA: unavailable; {estimate.calibration_source}. "
+                "At least five completed attempts are required for calibration."
             )
         else:
             print(
@@ -564,15 +605,20 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                 f"{estimate.seconds_per_attempt:.6e} s "
                 f"(calibration: {estimate.calibration_source})."
             )
-            if estimate.estimated_seconds is None:
+            if estimate.model_consistent and estimate.estimated_seconds is not None:
                 print(
-                    "Estimated time to find a factor at fixed B: too large for "
-                    "a stable floating-point estimate."
+                    f"Estimated time for additional random-base trials at fixed B: "
+                    f"{estimate.estimated_seconds:.6e} s (heuristic)."
+                )
+            elif not estimate.model_consistent:
+                print(
+                    "Estimated time to find a factor: unavailable because the "
+                    "smoothness model conflicts with the observed attempt history."
                 )
             else:
                 print(
-                    f"Estimated time to find a factor at fixed B: "
-                    f"{estimate.estimated_seconds:.6e} s."
+                    "Estimated time to find a factor at fixed B: unavailable "
+                    "under the current smoothness model."
                 )
             if result.attempts_per_bound:
                 batch_seconds = estimate.seconds_per_attempt * result.attempts_per_bound
@@ -583,13 +629,12 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                 )
 
         print(
-            "Limitations: this is not a guaranteed completion time. It assumes "
-            "a balanced semiprime and independent random factor smoothness. "
-            "It is optimistic because it ignores bases whose powers are also "
-            "1 modulo the non-smooth factor, and it models the random-base phase "
-            "rather than the initial configured bases. The actual algorithm "
-            "changes B adaptively, so the estimate is recomputed after each "
-            "attempt and each bound change."
+            "Limitations: the smoothness estimate assumes a balanced semiprime "
+            "and independent random factor smoothness. It is optimistic because "
+            "it ignores bases whose powers are also 1 modulo the non-smooth "
+            "factor, and it models the random-base phase rather than the initial "
+            "configured bases. The fixed-B estimate does not predict the adaptive "
+            "future sequence of bounds."
         )
 
     @staticmethod
