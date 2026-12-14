@@ -40,9 +40,12 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
   They do not update the status line.
 - Pollard rho estimates work using the balanced-semiprime heuristic
   `O(n^(1/4))`. The quadratic sieve and CFRAC extrapolate from the observed
-  smooth-relation rate. Pollard p-1 displays `n/a` until a defensible estimate
-  is available because its runtime depends strongly on the unknown factor
-  smoothness. These are heuristics, not completion guarantees.
+  smooth-relation rate. Pollard p-1 estimates the probability that exactly
+  one of `p-1` and `q-1` is `B`-smooth using the Dickman function, then combines
+  the expected number of random bases with a measured per-base time scaled by
+  the `O(B*k^2)` classical bit-complexity proxy (`k = bit_length(n)`). This
+  estimate assumes a balanced semiprime and independent random smoothness; it
+  is recalculated when `B` changes and is not a completion guarantee.
 - `--no-progress` disables the progress bar. Library users can pass
   `progress=False` to an algorithm constructor; the default `None` lets
   `tqdm` automatically detect whether the output is interactive.
