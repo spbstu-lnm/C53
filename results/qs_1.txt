@@ -1,0 +1,26 @@
+==============================================================================
+QUADRATIC SIEVE
+n = 17481287273784373987
+Factor-base history:
+initial base at B=1000: 98 elements; last=997
+Factor-base rule: include -1, 2 and odd primes q with Jacobi(n/q)=1; exclude q | n or Jacobi(n/q)=-1.
+Sieved x range: 4181062936..4181316854
+Sieved intervals: ((4181062936, 4181112935), (4181112936, 4181162935), (4181162936, 4181212935), (4181212936, 4181262935), (4181262936, 4181312935), (4181312936, 4181316854))
+Values tested by the sieve: 253919
+D-smooth f(x) values found: 95
+x | f(x) = x^2 - n | exponent vector alpha
+Long vectors: indices i where alpha_i mod 2 = 1 (0-based).
+4181063190 | 2124988602113 | ones in (alpha_i mod 2), 0-based indices: (3, 39, 59, 76)
+4181063480 | 4550005336413 | ones in (alpha_i mod 2), 0-based indices: (2, 7, 8, 12, 15, 21, 58)
+4181063774 | 7008470749089 | ones in (alpha_i mod 2), 0-based indices: (2, 4, 15, 20, 93)
+4181064617 | 14057744982702 | ones in (alpha_i mod 2), 0-based indices: (1, 2, 11, 17, 41, 82, 88)
+4181064899 | 16415865506214 | ones in (alpha_i mod 2), 0-based indices: (1, 7, 9, 55, 85, 90)
+... (showing the first 5 D-smooth values)
+Linear-dependence search: Gaussian elimination over GF(2).
+s = 10731412497324232633
+t = 1667554486321929740
+Status: success
+Execution time: 1.557323 s
+Factorization: 17481287273784373987 = 3111113987 * 5618980001
+Conclusion: factor found via gcd(s +/- t, n).
+==============================================================================

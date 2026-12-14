@@ -1,0 +1,34 @@
+==============================================================================
+QUADRATIC SIEVE
+n = 1897887374390819901878422214510047635659
+Factor-base history:
+initial base at B=1000: 80 elements; last=997
+updated base at B=2000: 139 elements; last=1997
+updated base at B=4000: 263 elements; last=3989
+updated base at B=8000: 499 elements; last=7963
+updated base at B=16000: 915 elements; last=15991
+updated base at B=32000: 1694 elements; last=31973
+updated base at B=64000: 3182 elements; last=63997
+updated base at B=128000: 6055 elements; last=127997
+Factor-base rule: include -1, 2 and odd primes q with Jacobi(n/q)=1; exclude q | n or Jacobi(n/q)=-1.
+Sieved x range: 43564749217582096646..43564749217621288868
+Sieved intervals: ((43564749217582096646, 43564749217582146645), (43564749217582146646, 43564749217582196645), (43564749217582196646, 43564749217582246645), (43564749217582246646, 43564749217582296645), (43564749217582296646, 43564749217582346645)) ... ((43564749217621046646, 43564749217621096645), (43564749217621096646, 43564749217621146645), (43564749217621146646, 43564749217621196645), (43564749217621196646, 43564749217621246645), (43564749217621246646, 43564749217621288868)) (total: 784)
+Values tested by the sieve: 39192223
+D-smooth f(x) values found: 397
+x | f(x) = x^2 - n | exponent vector alpha
+Long vectors: indices i where alpha_i mod 2 = 1 (0-based).
+43564749217602734516 | 1798167278880822330730118597 | ones in (alpha_i mod 2), 0-based indices: (4, 8, 60, 93, 374, 484, 555)
+43564749217602928333 | 1815054456879038586686523230 | ones in (alpha_i mod 2), 0-based indices: (1, 2, 3, 4, 9, 20, 88, 218, 275, 356, 431)
+43564749217602979905 | 1819547899372339025786173366 | ones in (alpha_i mod 2), 0-based indices: (1, 7, 34, 91, 243, 371, 525, 845, 846)
+43564749217603613593 | 1874760816976748221606733990 | ones in (alpha_i mod 2), 0-based indices: (1, 2, 7, 14, 85, 110, 276, 367, 869)
+43564749217604407951 | 1943972831094743195184382742 | ones in (alpha_i mod 2), 0-based indices: (1, 3, 11, 137, 268, 296, 375, 478, 855)
+... (showing the first 5 D-smooth values)
+Linear-dependence search: Gaussian elimination over GF(2).
+s = None
+t = None
+Status: interrupted
+Execution time: 1973.197701 s
+Conclusion: interrupted.
+Smooth relations: 397/6063.
+Estimated relation ETA: 2.816e+04 s (heuristic).
+==============================================================================

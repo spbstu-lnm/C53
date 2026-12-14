@@ -1,0 +1,17 @@
+==============================================================================
+CONTINUED FRACTION FACTORISATION
+n = 1897887374390819901878422214510047635659
+Factor-base bounds tried: (1000,)
+Factor-base history:
+initial base at B=1000: 80 elements; last=997
+Convergents examined: 490961; smooth relations retained: 0
+P_i | P_i^2 mod n | smooth representative P_i^2 - n*Q_i^2 | exponent vector
+Dependencies: GF(2).
+s = None
+t = None
+Status: interrupted
+Execution time: 2117.047941 s
+Conclusion: interrupted.
+Smooth relations: 0/88.
+Relation ETA: n/a.
+==============================================================================

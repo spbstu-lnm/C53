@@ -1,0 +1,143 @@
+==============================================================================
+POLLARD P-1 METHOD
+n = 17481287273784373987
+Initial bound B: 1000
+Bounds visited: (1000, 2000, 4000, 8000, 16000, 32000, 64000, 128000, 256000, 512000)
+Bound change: 1000 -> 2000; reason: batch without a factor.
+Bound change: 2000 -> 4000; reason: batch without a factor.
+Bound change: 4000 -> 8000; reason: batch without a factor.
+Bound change: 8000 -> 16000; reason: batch without a factor.
+Bound change: 16000 -> 32000; reason: batch without a factor.
+Bound change: 32000 -> 64000; reason: batch without a factor.
+Bound change: 64000 -> 128000; reason: batch without a factor.
+Bound change: 128000 -> 256000; reason: batch without a factor.
+Bound change: 256000 -> 512000; reason: batch without a factor.
+
+PARAMETER HISTORY
+
+initial: B=1000
+Factor base: 168 primes; last prime=997.
+l_i values: 168 entries; last=(997, 1).
+
+updated stage 2: B=2000
+Factor base: 303 primes; last prime=1999.
+l_i values: 303 entries; last=(1999, 1).
+
+updated stage 3: B=4000
+Factor base: 550 primes; last prime=3989.
+l_i values: 550 entries; last=(3989, 1).
+
+updated stage 4: B=8000
+Factor base: 1007 primes; last prime=7993.
+l_i values: 1007 entries; last=(7993, 1).
+
+updated stage 5: B=16000
+Factor base: 1862 primes; last prime=15991.
+l_i values: 1862 entries; last=(15991, 1).
+
+updated stage 6: B=32000
+Factor base: 3432 primes; last prime=31991.
+l_i values: 3432 entries; last=(31991, 1).
+
+updated stage 7: B=64000
+Factor base: 6413 primes; last prime=63997.
+l_i values: 6413 entries; last=(63997, 1).
+
+updated stage 8: B=128000
+Factor base: 11987 primes; last prime=127997.
+l_i values: 11987 entries; last=(127997, 1).
+
+updated stage 9: B=256000
+Factor base: 22525 primes; last prime=255989.
+l_i values: 22525 entries; last=(255989, 1).
+
+updated stage 10: B=512000
+Factor base: 42445 primes; last prime=511997.
+l_i values: 42445 entries; last=(511997, 1).
+
+Stage-one exponent: M(B) = lcm(1, ..., B).
+
+Base attempts: 73
+Attempt | B | a | gcd(a,n) | gcd(a^M-1,n) | elapsed | state
+      1 | 1000 | 2 | 1 | 1 | 0.000174s | completed
+      2 | 1000 | 3 | 1 | 1 | 0.000149s | completed
+      3 | 1000 | 5 | 1 | 1 | 0.000149s | completed
+      4 | 1000 | 7 | 1 | 1 | 0.000148s | completed
+      5 | 1000 | 11 | 1 | 1 | 0.000208s | completed
+      6 | 1000 | 15738872762233322454 | 1 | 1 | 0.000203s | completed
+      7 | 1000 | 3985481847783038684 | 1 | 1 | 0.000158s | completed
+      8 | 1000 | 9261441417746340018 | 1 | 1 | 0.000172s | completed
+      9 | 2000 | 8904166329555001176 | 1 | 1 | 0.000304s | completed
+     10 | 2000 | 13243012528543236536 | 1 | 1 | 0.000298s | completed
+     11 | 2000 | 6653846255837604026 | 1 | 1 | 0.000337s | completed
+     12 | 2000 | 8386666020804031251 | 1 | 1 | 0.000300s | completed
+     13 | 2000 | 575828252776486251 | 1 | 1 | 0.000389s | completed
+     14 | 2000 | 17138598782514110011 | 1 | 1 | 0.000329s | completed
+     15 | 2000 | 16810852809630759568 | 1 | 1 | 0.000634s | completed
+     16 | 2000 | 6341290995148771218 | 1 | 1 | 0.000329s | completed
+     17 | 4000 | 2441702783727856449 | 1 | 1 | 0.000581s | completed
+     18 | 4000 | 16249272827185775687 | 1 | 1 | 0.000681s | completed
+     19 | 4000 | 1034455031187815512 | 1 | 1 | 0.000642s | completed
+     20 | 4000 | 864803588605681378 | 1 | 1 | 0.000574s | completed
+     21 | 4000 | 4226336357267046406 | 1 | 1 | 0.000626s | completed
+     22 | 4000 | 3656256479308014713 | 1 | 1 | 0.001464s | completed
+     23 | 4000 | 2334071721404111636 | 1 | 1 | 0.000890s | completed
+     24 | 4000 | 6478517112122964429 | 1 | 1 | 0.000858s | completed
+     25 | 8000 | 14118231861241980572 | 1 | 1 | 0.001829s | completed
+     26 | 8000 | 15715943426616963134 | 1 | 1 | 0.001405s | completed
+     27 | 8000 | 9436734249571546547 | 1 | 1 | 0.001252s | completed
+     28 | 8000 | 7438381535528976902 | 1 | 1 | 0.001220s | completed
+     29 | 8000 | 17363616968701279203 | 1 | 1 | 0.001388s | completed
+     30 | 8000 | 6129632301222073459 | 1 | 1 | 0.001981s | completed
+     31 | 8000 | 2826424099297846419 | 1 | 1 | 0.001399s | completed
+     32 | 8000 | 14491114022372090104 | 1 | 1 | 0.001278s | completed
+     33 | 16000 | 10201692644067911746 | 1 | 1 | 0.002418s | completed
+     34 | 16000 | 7140703699141116357 | 1 | 1 | 0.002329s | completed
+     35 | 16000 | 12119570924873969813 | 1 | 1 | 0.002375s | completed
+     36 | 16000 | 2864233596194570394 | 1 | 1 | 0.002378s | completed
+     37 | 16000 | 955421834806279357 | 1 | 1 | 0.002319s | completed
+     38 | 16000 | 11923716603105550204 | 1 | 1 | 0.002326s | completed
+     39 | 16000 | 8854446160831492217 | 1 | 1 | 0.002300s | completed
+     40 | 16000 | 16827299975408674770 | 1 | 1 | 0.002386s | completed
+     41 | 32000 | 10923976730165018604 | 1 | 1 | 0.004644s | completed
+     42 | 32000 | 15473055103148021479 | 1 | 1 | 0.004579s | completed
+     43 | 32000 | 16480837839939278831 | 1 | 1 | 0.005394s | completed
+     44 | 32000 | 1464512887104881573 | 1 | 1 | 0.004934s | completed
+     45 | 32000 | 13883284456480566670 | 1 | 1 | 0.004591s | completed
+     46 | 32000 | 1761647338320632524 | 1 | 1 | 0.005547s | completed
+     47 | 32000 | 17105419227983505627 | 1 | 1 | 0.005799s | completed
+     48 | 32000 | 14258144293011963520 | 1 | 1 | 0.004657s | completed
+     49 | 64000 | 16930296659482169490 | 1 | 1 | 0.011044s | completed
+     50 | 64000 | 10113682281860869029 | 1 | 1 | 0.011265s | completed
+     51 | 64000 | 4740234296515555795 | 1 | 1 | 0.010861s | completed
+     52 | 64000 | 1033660593202137710 | 1 | 1 | 0.010018s | completed
+     53 | 64000 | 7692100177530012360 | 1 | 1 | 0.010730s | completed
+     54 | 64000 | 15133100917675185669 | 1 | 1 | 0.009773s | completed
+     55 | 64000 | 3431595473788136858 | 1 | 1 | 0.010291s | completed
+     56 | 64000 | 6074662846518602288 | 1 | 1 | 0.010802s | completed
+     57 | 128000 | 6740193210880763752 | 1 | 1 | 0.020515s | completed
+     58 | 128000 | 3523382218008118567 | 1 | 1 | 0.020700s | completed
+     59 | 128000 | 4089478354446344127 | 1 | 1 | 0.021072s | completed
+     60 | 128000 | 8856426702099329129 | 1 | 1 | 0.019084s | completed
+     61 | 128000 | 6482984744827383065 | 1 | 1 | 0.021357s | completed
+     62 | 128000 | 8949891914877695555 | 1 | 1 | 0.021790s | completed
+     63 | 128000 | 11127994161508774105 | 1 | 1 | 0.020713s | completed
+     64 | 128000 | 1781394896278010411 | 1 | 1 | 0.021243s | completed
+     65 | 256000 | 12035881736882565712 | 1 | 1 | 0.043675s | completed
+     66 | 256000 | 1217829392960286561 | 1 | 1 | 0.039657s | completed
+     67 | 256000 | 6967325704779015360 | 1 | 1 | 0.038266s | completed
+     68 | 256000 | 5470311064255376008 | 1 | 1 | 0.041462s | completed
+     69 | 256000 | 17021680535393567646 | 1 | 1 | 0.040461s | completed
+     70 | 256000 | 7374974400724828480 | 1 | 1 | 0.043593s | completed
+     71 | 256000 | 15062772022580441128 | 1 | 1 | 0.041525s | completed
+     72 | 256000 | 11029920517156213412 | 1 | 1 | 0.042855s | completed
+     73 | 512000 | 17103644742561383566 | 1 | 5618980001 | 0.080714s | success
+Successful base(s):
+  a=17103644742561383566, B=512000, gcd=5618980001
+
+Status: success
+Execution time: 1.237134 s
+Factorization: 17481287273784373987 = 5618980001 * 3111113987
+Conclusion: factor found.
+Factor ETA: n/a (factor found).
+==============================================================================
