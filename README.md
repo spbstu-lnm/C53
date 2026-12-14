@@ -42,15 +42,14 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
   `O(n^(1/4))`. The quadratic sieve and CFRAC extrapolate from the observed
   smooth-relation rate. Pollard p-1 estimates the probability that exactly
   one of `p-1` and `q-1` is `B`-smooth using the Dickman function, then combines
-  the expected number of random bases with a measured per-base time scaled by
-  the `O(B*k^2)` classical bit-complexity proxy (`k = bit_length(n)`). The
-  model is checked against the complete unsuccessful attempt history; if that
-  history is very unlikely under the model, the factor-time ETA is suppressed.
-  Timing is calibrated from the median of at least five recent attempts
-  normalised by `B*k^2`. The model still assumes a balanced semiprime and
-  independent random smoothness, ignores bases whose powers are also 1 modulo
-  the non-smooth factor, and only estimates random-base trials at fixed `B`,
-  not the adaptive future sequence of bounds.
+  per-attempt cost from `O(B*k^2)` (`k = bit_length(n)`) and calibrates
+  it using the median of at least five recent attempts normalised by `B*k^2`.
+  It reports the estimated time per base and for the next configured batch.
+  A total time-to-factor ETA is intentionally not reported: the complexity
+  gives the cost per attempt, while the number of useful bases depends on the
+  actual smoothness and multiplicative orders modulo the unknown factors.
+  Dickman smoothness probabilities describe averages over random integers,
+  not independent success chances for successive bases of one fixed input.
 - `--no-progress` disables the progress bar. Library users can pass
   `progress=False` to an algorithm constructor; the default `None` lets
   `tqdm` automatically detect whether the output is interactive.
