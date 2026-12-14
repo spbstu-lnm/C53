@@ -273,21 +273,26 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         print(f"Bounds visited: {result.bounds_visited}")
         for previous, current, reason in result.bound_changes:
             print(f"Bound change: {previous} -> {current}; reason: {reason}.")
-        print("Factor-base history (bound, prime count, last prime):")
-        for index, (bound, count, last) in enumerate(result.base_history):
-            label = "initial" if index == 0 else "updated"
-            if count <= 20:
-                print(f"{label} base at B={bound}: "
-                      f"{format_sequence(primes_up_to(bound), limit=20)}")
-            else:
-                print(f"{label} base at B={bound}: {count} primes; last={last}")
-        print(f"Final factor base B={result.bound} ({len(result.factor_base)} primes): "
-              f"{format_sequence(result.factor_base, limit=20)}")
-        final_exponents = tuple(
-            (prime, self._prime_power_exponent(result.bound, prime))
-            for prime in result.factor_base
-        )
-        print(f"Final-stage l_i (prime:exponent): {format_sequence(final_exponents)}")
+        if result.base_history:
+            print("Factor-base history (bound, prime count, last prime):")
+            for index, (bound, count, last) in enumerate(result.base_history):
+                label = "initial" if index == 0 else "updated"
+                if count <= 20:
+                    print(f"{label} base at B={bound}: "
+                          f"{format_sequence(primes_up_to(bound), limit=20)}")
+                else:
+                    print(f"{label} base at B={bound}: {count} primes; last={last}")
+            print(f"Final factor base B={result.bound} ({len(result.factor_base)} primes): "
+                  f"{format_sequence(result.factor_base, limit=20)}")
+            final_exponents = tuple(
+                (prime, self._prime_power_exponent(result.bound, prime))
+                for prime in result.factor_base
+            )
+            print(f"Final-stage l_i (prime:exponent): {format_sequence(final_exponents)}")
+        elif result.status == "interrupted":
+            print("The initial prime base was not fully constructed before interruption.")
+        else:
+            print("Stage one was not run because an input shortcut or primality precheck applied.")
         print("Stage-one exponent: M(B) = product(p_i ** l_i), "
               "where l_i = floor(log_p_i(B)).")
         print("Base-selection changes: gcd = 1 -> increase B; repeated gcd = n -> "
@@ -332,9 +337,12 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
 
     def _print_remaining_estimate(self, result: PollardPMinusOneResult) -> None:
         completed = [attempt for attempt in result.attempts if attempt.completed]
-        if completed:
-            average = sum(attempt.elapsed for attempt in completed) / len(completed)
-            print(f"Measured speed: {1 / average:.2f} base attempts/s.")
+        current_stage = [attempt for attempt in completed if attempt.bound == result.bound]
+        sample = current_stage or completed
+        if sample:
+            average = sum(attempt.elapsed for attempt in sample) / len(sample)
+            qualifier = "at the final B" if current_stage else "across completed stages"
+            print(f"Measured speed {qualifier}: {1 / average:.2f} base attempts/s.")
             if result.attempts_per_bound:
                 next_batch_time = average * result.attempts_per_bound
                 print(
