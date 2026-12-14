@@ -40,10 +40,9 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
   They do not update the status line.
 - Pollard rho estimates work using the balanced-semiprime heuristic
   `O(n^(1/4))`. The quadratic sieve and CFRAC extrapolate from the observed
-  smooth-relation rate. Pollard p-1 estimates the probability that exactly
-  one of `p-1` and `q-1` is `B`-smooth using the Dickman function, then combines
-  per-attempt cost from `O(B*k^2)` (`k = bit_length(n)`) and calibrates
-  it using the median of at least five recent attempts normalised by `B*k^2`.
+  smooth-relation rate. Pollard p-1 estimates the per-base and next-batch
+  runtime from `O(B*k^2)` (`k = bit_length(n)`) and calibrates it using the
+  median of at least five recent attempts normalised by `B*k^2`.
   It reports the estimated time per base and for the next configured batch.
   A total time-to-factor ETA is intentionally not reported: the complexity
   gives the cost per attempt, while the number of useful bases depends on the
