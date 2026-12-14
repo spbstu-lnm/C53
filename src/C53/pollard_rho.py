@@ -339,47 +339,55 @@ def pollard_rho_factor(
 
 
 def print_pollard_rho_report(result: PollardRhoResult) -> None:
-    """Print the parameters, trace excerpts, timings and conclusion."""
+    """Print the first and last attempt traces using the lab notation."""
     n = result.number
     print("=" * 78)
     print("POLLARD RHO METHOD")
     print(f"n = {n}")
     print(f"Mapping: {result.mapping}")
     print("Cycle detection: Brent + batched GCD.")
+    print(f"Total attempts: {len(result.attempts)}")
 
-    for index, attempt in enumerate(result.attempts, start=1):
-        parameters = f"x0 = {attempt.start}"
-        if result.mapping.startswith("f(x)"):
-            parameters += f", k = {attempt.constant}"
-        print(f"\nATTEMPT {index}: {parameters}")
-        print(f"Iterations: {attempt.iterations}")
-        print(" iter | x | y | gcd(|x-y|, n)")
-        print("------+" + "-" * 69)
+    if result.attempts:
+        displayed_attempts = [(1, result.attempts[0], "first")]
+        if len(result.attempts) > 1:
+            displayed_attempts.append((len(result.attempts), result.attempts[-1], "last"))
+        if len(result.attempts) > 2:
+            print(f"Intermediate attempts omitted: {len(result.attempts) - 2}.")
 
-        rows = attempt.first_steps
-        if attempt.iterations > 10:
-            rows = rows + attempt.last_steps
-        elif attempt.iterations > 5:
-            # The first list contains the first five rows; append the remaining rows.
-            rows = rows + [row for row in attempt.last_steps if row[0] > 5]
+        for attempt_index, attempt, label in displayed_attempts:
+            print(f"\nATTEMPT {attempt_index} ({label})")
+            print(f"Start value c: {attempt.start}")
+            if result.mapping.startswith("f(x)"):
+                print(f"Polynomial parameter k: {attempt.constant}")
+            print(f"Iterations: {attempt.iterations}")
+            print("iter | a | b | gcd(a - b, n)")
+            print("-----+---+---+----------------")
 
-        for index_in_rows, (iteration, a, b) in enumerate(rows):
-            if attempt.iterations > 10 and index_in_rows == 5:
-                print("  ... | ... | ... | ...")
-            step_gcd = ExtendedEuclidAlgorithm.get_gcd(abs(a - b), n)
-            print(f"{iteration:>5} | {a} | {b} | {step_gcd}")
+            rows = attempt.first_steps
+            if attempt.iterations > 10:
+                rows = rows + attempt.last_steps
+            elif attempt.iterations > 5:
+                rows = rows + [row for row in attempt.last_steps if row[0] > 5]
 
-        print(f"Attempt batch-GCD result: {attempt.divisor}")
+            for row_index, (iteration, a, b) in enumerate(rows):
+                if attempt.iterations > 10 and row_index == 5:
+                    print(" ... | ... | ... | ...")
+                step_gcd = ExtendedEuclidAlgorithm.get_gcd(abs(a - b), n)
+                print(f"{iteration:>4} | {a} | {b} | {step_gcd}")
 
-        if 1 < attempt.divisor < n:
-            print("Result: factor found.")
-        elif attempt.divisor == n:
-            print("Result: gcd = n; retry.")
-        elif attempt.interrupted:
-            print("Result: interrupted.")
-        else:
-            print("Result: iteration limit reached.")
-        print(f"Attempt time: {attempt.elapsed:.6f} s")
+            print(f"Brent batch GCD: {attempt.divisor}")
+            if 1 < attempt.divisor < n:
+                print("Attempt result: factor found.")
+            elif attempt.divisor == n:
+                print("Attempt result: gcd = n; retry.")
+            elif attempt.interrupted:
+                print("Attempt result: interrupted.")
+            else:
+                print("Attempt result: iteration limit reached.")
+            print(f"Attempt time: {attempt.elapsed:.6f} s")
+    else:
+        print("No attempts were run.")
 
     print("\nSUMMARY")
     print(f"Status: {result.status}")

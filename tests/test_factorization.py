@@ -22,7 +22,10 @@ from C53.pollard_rho import (
     pollard_rho,
 )
 from C53.progress import create_progress_bar
-from C53.quadratic_sieve import QuadraticSieve
+from C53.quadratic_sieve import (
+    QuadraticSieve, QuadraticSieveResult, format_exponent_vector,
+)
+from C53.factorization_common import SmoothRelation
 
 
 class FactorizationTests(unittest.TestCase):
@@ -68,9 +71,72 @@ class FactorizationTests(unittest.TestCase):
 
         report = output.getvalue()
         self.assertIn("1 | 83 | 0 | 83", report)
-        self.assertIn("Attempt batch-GCD result: 83", report)
+        self.assertIn("gcd(a - b, n)", report)
+        self.assertIn("Brent batch GCD: 83", report)
         self.assertIn("Brent + batched GCD", report)
+        self.assertIn("Start value c: 2", report)
         self.assertNotIn("The factor decision uses", report)
+
+    def test_pollard_rho_report_shows_only_first_and_last_attempts(self) -> None:
+        attempts = [
+            RhoAttempt(2, 1, [(1, 10, 5)], [(1, 10, 5)], 1, 0.01, 1),
+            RhoAttempt(50, 1, [(1, 70, 60)], [(1, 70, 60)], 1, 0.02, 1),
+            RhoAttempt(90, 2, [(1, 83, 0)], [(1, 83, 0)], 83, 0.03, 1),
+        ]
+        result = PollardRhoResult(
+            number=8051,
+            factor=83,
+            attempts=attempts,
+            elapsed=0.06,
+            status="success",
+            mapping="f(x) = (x^2 + k) mod n",
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            PollardRho().print_report(result)
+
+        report = output.getvalue()
+        self.assertIn("ATTEMPT 1 (first)", report)
+        self.assertIn("ATTEMPT 3 (last)", report)
+        self.assertNotIn("ATTEMPT 2", report)
+        self.assertIn("Intermediate attempts omitted: 1", report)
+        self.assertIn("Start value c: 2", report)
+        self.assertIn("Start value c: 90", report)
+
+    def test_qs_compacts_long_exponent_vectors(self) -> None:
+        exponents = [0] * 24
+        exponents[0] = 3
+        exponents[4] = 2
+        exponents[9] = 5
+        exponents[21] = 1
+        self.assertEqual(
+            format_exponent_vector(tuple(exponents)),
+            "ones in (alpha_i mod 2), 0-based indices: (0, 9, 21)",
+        )
+        self.assertEqual(format_exponent_vector((0, 1, 2)), "(0, 1, 2)")
+
+        relation = SmoothRelation(101, 101**2 - 10_403, tuple(exponents))
+        result = QuadraticSieveResult(
+            number=10_403,
+            factor=None,
+            factor_base=tuple(range(24)),
+            interval=(102, 102),
+            intervals=((102, 102),),
+            relations=(relation,),
+            s=None,
+            t=None,
+            elapsed=0.1,
+            status="interrupted",
+            values_checked=1,
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            QuadraticSieve().print_report(result)
+        report = output.getvalue()
+        self.assertIn("D-smooth f(x) values found: 1", report)
+        self.assertIn("Long vectors: indices i where alpha_i mod 2 = 1 (0-based).", report)
+        self.assertIn("ones in (alpha_i mod 2), 0-based indices: (0, 9, 21)", report)
+        self.assertNotIn(str(tuple(exponents)), report)
 
     def test_p_minus_one_prints_complete_parameter_and_attempt_history(self) -> None:
         algorithm = PollardPMinusOne(100, progress=False)
@@ -438,9 +504,9 @@ class FactorizationTests(unittest.TestCase):
         self.assertGreaterEqual(len(result.relations), 1)
         self.assertEqual(result.interval, (102, 102))
         self.assertIn("Factor-base history", output.getvalue())
-        self.assertIn("Processed x range: 102..102", output.getvalue())
-        self.assertIn("Dependencies: GF(2).", output.getvalue())
-        self.assertIn("Smooth relations:", output.getvalue())
+        self.assertIn("Sieved x range: 102..102", output.getvalue())
+        self.assertIn("Linear-dependence search: Gaussian elimination over GF(2).", output.getvalue())
+        self.assertIn("D-smooth f(x) values found:", output.getvalue())
 
     def test_cfrac_prints_partial_report_after_keyboard_interrupt(self) -> None:
         progress = MagicMock()

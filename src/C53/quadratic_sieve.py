@@ -30,6 +30,14 @@ class QuadraticSieveResult:
     values_checked: int = 0
 
 
+def format_exponent_vector(exponents: tuple[int, ...], compact_threshold: int = 20) -> str:
+    """Format exponents, compacting long vectors to odd-entry indices."""
+    if len(exponents) <= compact_threshold:
+        return str(exponents)
+    odd_indices = tuple(index for index, exponent in enumerate(exponents) if exponent % 2)
+    return f"ones in (alpha_i mod 2), 0-based indices: {odd_indices}"
+
+
 class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
     """Factor a number using x² - n values and GF(2) elimination."""
 
@@ -228,16 +236,23 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
             result.base_history,
             lambda bound: factor_base(result.number, bound),
         ))
-        print(f"Processed x range: {result.interval[0]}..{result.interval[1]}")
-        print(f"Scanned intervals: {format_sequence(result.intervals)}")
-        print(f"Values tested: {result.values_checked}")
-        print(f"Smooth relations retained: {len(result.relations)}")
-        print("x | f(x)=x^2-n | exponent vector")
+        print("Factor-base rule: include -1, 2 and odd primes q with Jacobi(n/q)=1; "
+              "exclude q | n or Jacobi(n/q)=-1.")
+        print(f"Sieved x range: {result.interval[0]}..{result.interval[1]}")
+        print(f"Sieved intervals: {format_sequence(result.intervals)}")
+        print(f"Values tested by the sieve: {result.values_checked}")
+        print(f"D-smooth f(x) values found: {len(result.relations)}")
+        print("x | f(x) = x^2 - n | exponent vector alpha")
+        if len(result.factor_base) > 20:
+            print("Long vectors: indices i where alpha_i mod 2 = 1 (0-based).")
         for relation in result.relations[:5]:
-            print(f"{relation.left} | {relation.value} | {relation.exponents}")
+            print(
+                f"{relation.left} | {relation.value} | "
+                f"{format_exponent_vector(relation.exponents)}"
+            )
         if len(result.relations) > 5:
-            print("... (showing the first 5 smooth relations)")
-        print("Dependencies: GF(2).")
+            print("... (showing the first 5 D-smooth values)")
+        print("Linear-dependence search: Gaussian elimination over GF(2).")
         print(f"s = {result.s}")
         print(f"t = {result.t}")
         print(f"Status: {result.status}")
@@ -245,7 +260,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         if result.factor is not None:
             print(f"Factorization: {result.number} = {result.factor} * {result.number // result.factor}")
             print("Conclusion: factor found by trial division." if result.s is None
-                  else "Conclusion: factor found via gcd(s ± t, n).")
+                  else "Conclusion: factor found via gcd(s +/- t, n).")
         elif result.status == "interrupted":
             print("Conclusion: interrupted.")
             self._print_remaining_estimate(result)
