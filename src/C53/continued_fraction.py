@@ -308,7 +308,10 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
 
     def _print_base_history(self, result: ContinuedFractionResult) -> None:
         if not result.base_history:
-            print(f"Factor base: {format_sequence(result.factor_base)}")
+            if result.status == "interrupted":
+                print("Factor-base construction did not complete before interruption.")
+            else:
+                print("Factor base was not built because an input shortcut or precheck applied.")
             return
         print("Factor-base history (bound, element count, last element):")
         for index, (bound, count, last) in enumerate(result.base_history):
