@@ -136,6 +136,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                     progress_bar.add_budget(self.interval * growth_period)
                     new_bound = current_bound * 2
                     new_base = factor_base(number, new_bound)
+                    base_history.append(self._base_summary(new_bound, new_base))
                     for prime in primes_up_to(new_bound):
                         if 1 < prime < number and number % prime == 0:
                             return self._result(
@@ -154,7 +155,6 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                         relations = extended
                         base = new_base
                     current_bound = new_bound
-                    base_history.append(self._base_summary(current_bound, base))
                     if relations:
                         relations_needed = max(1, len(base) + 8 - len(relations))
                         estimated_more = (
@@ -253,13 +253,12 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
             return
         print("Factor-base history (bound, element count, last element):")
         for index, (bound, count, last) in enumerate(result.base_history):
-            base = factor_base(result.number, bound)
             label = "initial" if index == 0 else "updated"
             if count <= 20:
+                base = factor_base(result.number, bound)
                 print(f"{label} base at B={bound}: {format_sequence(base, limit=20)}")
             else:
-                print(f"{label} base at B={bound}: {count} elements; "
-                      f"last={last}; sample={format_sequence(base)}")
+                print(f"{label} base at B={bound}: {count} elements; last={last}")
 
     def _print_remaining_estimate(self, result: QuadraticSieveResult) -> None:
         target_relations = len(result.factor_base) + 8
