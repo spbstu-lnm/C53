@@ -44,6 +44,11 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
 - `--no-progress` disables the progress bar. Library users can pass
   `progress=False` to an algorithm constructor; the default `None` lets
   `tqdm` automatically detect whether the output is interactive.
+- On Ctrl+C, all four factorisation methods return an `interrupted` result
+  and print a partial report before the CLI exits with code 130. The report
+  retains completed attempts/iterations, the current factor-base history,
+  smooth relations, and the remaining-work estimate where the method supports
+  a meaningful heuristic.
 
 The algorithms adapt their work while searching: rho changes its polynomial
 and doubles the iteration budget; p-1 tries new bases and adjusts its stage-one
