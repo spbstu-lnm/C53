@@ -23,6 +23,8 @@ class QuadraticSieveResult:
     t: int | None
     elapsed: float
     status: str
+    base_history: tuple[tuple[int, int, int | None], ...] = ()
+    values_checked: int = 0
 
 
 class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
@@ -48,23 +50,24 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
             raise ValueError("number must be at least 2")
         started = perf_counter()
         if number % 2 == 0:
-            return QuadraticSieveResult(number, 2, (2,), (0, 0), (), (), None, None, perf_counter() - started, "success")
+            return self._result(number, 2, (2,), (0, 0), (), (), None, None, started, "success")
         if is_probable_prime(number):
-            return QuadraticSieveResult(number, None, (), (0, 0), (), (), None, None, perf_counter() - started, "prime")
+            return self._result(number, None, (), (0, 0), (), (), None, None, started, "prime")
         for prime in primes_up_to(self.bound):
             if 1 < prime < number and number % prime == 0:
-                return QuadraticSieveResult(number, prime, (prime,), (0, 0), (), (), None, None, perf_counter() - started, "success")
+                return self._result(number, prime, (prime,), (0, 0), (), (), None, None, started, "success")
         root = integer_ceil_sqrt(number)
         if root * root == number:
-            return QuadraticSieveResult(number, root, (), (root, root), (), (), root, root, perf_counter() - started, "success")
+            return self._result(number, root, (), (root, root), (), (), root, root, started, "success")
 
         current_bound = self.bound
         base = factor_base(number, current_bound)
+        base_history = [self._base_summary(current_bound, base)]
         relations: list[SmoothRelation] = []
         intervals: list[tuple[int, int]] = []
         first_x = root
-        # Treat max_attempts as the initial work budget. The factor base grows
-        # geometrically during that budget instead of returning an empty result.
+        last_processed_x = root - 1
+        values_checked = 0
         growth_period = self.max_attempts
         attempt = 0
         progress_bar = create_progress_bar(
@@ -76,12 +79,13 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
 
         try:
             while True:
-                last_x = first_x + self.interval - 1
-                intervals.append((first_x, last_x))
+                interval_start = first_x
+                interval_end = interval_start + self.interval - 1
+                intervals.append((interval_start, interval_start - 1))
                 progress_bar.set_attempt(attempt + 1)
                 progress_bar.set_description(
                     f"interval {attempt + 1}; B={current_bound}; "
-                    f"x={first_x}..{last_x}"
+                    f"x={interval_start}..{interval_end}"
                 )
                 progress_bar.set_eta_work_remaining(None)
                 progress_bar.set_postfix(
@@ -89,17 +93,24 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                     intervals_done=attempt,
                     smooth_relations=len(relations),
                     target_relations=len(base) + 8,
-                    eta_model="linear smooth-value yield",
                 )
 
-                for x in range(first_x, last_x + 1):
+                for x in range(interval_start, interval_end + 1):
                     value = x * x - number
                     exponents = factor_over_base(value, base)
+                    if exponents is not None:
+                        relations.append(SmoothRelation(x, value, tuple(exponents)))
+
+                    # Update the processed range before touching tqdm. If Ctrl+C
+                    # arrives during display I/O, this value is still retained.
+                    values_checked += 1
+                    last_processed_x = x
+                    intervals[-1] = (interval_start, x)
                     progress_bar.update(1)
+
                     if exponents is None:
                         continue
 
-                    relations.append(SmoothRelation(x, value, tuple(exponents)))
                     relations_needed = max(1, len(base) + 8 - len(relations))
                     estimated_more = (
                         relations_needed * progress_bar.n + len(relations) - 1
@@ -114,9 +125,12 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                     )
                     factor, s, t = factor_from_relations(number, base, relations)
                     if factor is not None:
-                        return QuadraticSieveResult(number, factor, tuple(base), (root, x), tuple(intervals), tuple(relations), s, t, perf_counter() - started, "success")
+                        return self._result(
+                            number, factor, base, (root, x), intervals, relations,
+                            s, t, started, "success", base_history, values_checked,
+                        )
 
-                first_x = last_x + 1
+                first_x = interval_end + 1
                 attempt += 1
                 if attempt % growth_period == 0:
                     progress_bar.add_budget(self.interval * growth_period)
@@ -124,16 +138,23 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                     new_base = factor_base(number, new_bound)
                     for prime in primes_up_to(new_bound):
                         if 1 < prime < number and number % prime == 0:
-                            return QuadraticSieveResult(number, prime, (prime,), (root, first_x), tuple(intervals), tuple(relations), None, None, perf_counter() - started, "success")
+                            return self._result(
+                                number, prime, new_base, (root, last_processed_x),
+                                intervals, relations, None, None, started, "success",
+                                base_history, values_checked,
+                            )
                     if len(new_base) > len(base):
                         extended: list[SmoothRelation] = []
                         for relation in relations:
                             exponents = factor_over_base(relation.value, new_base)
                             if exponents is not None:
-                                extended.append(SmoothRelation(relation.left, relation.value, tuple(exponents)))
+                                extended.append(
+                                    SmoothRelation(relation.left, relation.value, tuple(exponents))
+                                )
                         relations = extended
                         base = new_base
                     current_bound = new_bound
+                    base_history.append(self._base_summary(current_bound, base))
                     if relations:
                         relations_needed = max(1, len(base) + 8 - len(relations))
                         estimated_more = (
@@ -146,22 +167,67 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                         smooth_relations=len(relations),
                         target_relations=len(base) + 8,
                     )
+        except KeyboardInterrupt:
+            return self._result(
+                number, None, base, (root, last_processed_x), intervals, relations,
+                None, None, started, "interrupted", base_history, values_checked,
+            )
         finally:
             progress_bar.close()
+
+    @staticmethod
+    def _base_summary(bound: int, base: list[int]) -> tuple[int, int, int | None]:
+        return bound, len(base), base[-1] if base else None
+
+    @staticmethod
+    def _result(
+        number: int,
+        factor: int | None,
+        base: tuple[int, ...] | list[int],
+        interval: tuple[int, int],
+        intervals: list[tuple[int, int]] | tuple[tuple[int, int], ...],
+        relations: list[SmoothRelation] | tuple[SmoothRelation, ...],
+        s: int | None,
+        t: int | None,
+        started: float,
+        status: str,
+        base_history: list[tuple[int, int, int | None]] | tuple[tuple[int, int, int | None], ...] = (),
+        values_checked: int = 0,
+    ) -> QuadraticSieveResult:
+        return QuadraticSieveResult(
+            number=number,
+            factor=factor,
+            factor_base=tuple(base),
+            interval=interval,
+            intervals=tuple(intervals),
+            relations=tuple(relations),
+            s=s,
+            t=t,
+            elapsed=perf_counter() - started,
+            status=status,
+            base_history=tuple(base_history),
+            values_checked=values_checked,
+        )
 
     def print_report(self, result: QuadraticSieveResult) -> None:
         print("=" * 78)
         print("QUADRATIC SIEVE")
         print(f"n = {result.number}")
-        print(f"Factor base B ({len(result.factor_base)} elements): {format_sequence(result.factor_base)}")
-        print(f"Sieved x range: {result.interval[0]}..{result.interval[1]}")
-        print(f"Sieve attempts: {len(result.intervals)}; smooth values found: {len(result.relations)}")
-        print("x | f(x) = x^2 - n | exponent vector")
+        self._print_base_history(result)
+        print("Factor-base rule: include -1, prime 2, and odd primes q with "
+              "Jacobi(n/q)=1; exclude primes q dividing n and primes with "
+              "Jacobi(n/q)=-1.")
+        print(f"Processed x range: {result.interval[0]}..{result.interval[1]}")
+        print(f"Scanned intervals: {format_sequence(result.intervals)}")
+        print(f"Values tested: {result.values_checked}")
+        print(f"Smooth relations retained: {len(result.relations)}")
+        print("x | f(x)=x^2-n | exponent vector")
         for relation in result.relations[:5]:
             print(f"{relation.left} | {relation.value} | {relation.exponents}")
         if len(result.relations) > 5:
-            print("...")
-        print("Linear dependencies: incremental Gaussian elimination over GF(2).")
+            print("... (showing the first 5 smooth relations)")
+        print("Linear dependencies: in-house incremental Gaussian elimination over GF(2) "
+              "(factorization_common.dependency_masks).")
         print(f"s = {result.s}")
         print(f"t = {result.t}")
         print(f"Status: {result.status}")
@@ -169,34 +235,46 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         if result.factor is not None:
             print(f"Factorization: {result.number} = {result.factor} * {result.number // result.factor}")
             if result.s is None:
-                print("Conclusion: a divisor was found during the preliminary trial division.")
+                print("Conclusion: a divisor was found during trial division.")
             else:
-                print("Conclusion: gcd(s - t, n) or gcd(s + t, n) is non-trivial.")
+                print("Conclusion: a non-trivial gcd of s-t or s+t with n was found.")
+        elif result.status == "interrupted":
+            print("Conclusion: interrupted by the user; the x-range, sieve count and "
+                  "smooth relations above reflect completed work up to interruption.")
+            self._print_remaining_estimate(result)
         else:
-            print("Conclusion: no non-trivial divisor was found within the tested intervals.")
+            print("Conclusion: no non-trivial divisor was found in the scanned intervals.")
             self._print_remaining_estimate(result)
         print("=" * 78)
 
+    def _print_base_history(self, result: QuadraticSieveResult) -> None:
+        if not result.base_history:
+            print(f"Factor base: {format_sequence(result.factor_base)}")
+            return
+        print("Factor-base history (bound, element count, last element):")
+        for bound, count, last in result.base_history:
+            print(f"B={bound}: {count} elements; last={last}")
+        if result.factor_base:
+            print(f"Final base sample: {format_sequence(result.factor_base)}")
+
     def _print_remaining_estimate(self, result: QuadraticSieveResult) -> None:
-        values_checked = sum(last - first + 1 for first, last in result.intervals)
         target_relations = len(result.factor_base) + 8
-        if not values_checked or not result.elapsed:
-            print("Estimated remaining time for one additional interval: unavailable.")
+        found = len(result.relations)
+        needed = max(1, target_relations - found)
+        print(f"Estimated smooth relations required for the current base: {target_relations}.")
+        print(f"Smooth relations found: {found}; additional relations budgeted: {needed}.")
+        if not result.values_checked or not result.elapsed or not found:
+            print("Estimated time to collect the required smooth values: unavailable "
+                  "(no positive smooth-value sampling rate has been measured).")
             return
-        values_per_second = values_checked / result.elapsed
-        relations_needed = max(1, target_relations - len(result.relations))
-        if not result.relations:
-            print(
-                "Estimated remaining time for one additional interval: "
-                f"{self.interval / values_per_second:.3e} s."
-            )
-            print("No smooth-value sample is available for a factorization-time forecast.")
-            return
-        estimated_values = (relations_needed * values_checked + len(result.relations) - 1) // len(result.relations)
+        values_per_second = result.values_checked / result.elapsed
+        smooth_rate = found / result.values_checked
+        estimated_values = needed / smooth_rate
         estimated_seconds = estimated_values / values_per_second
         print(f"Measured sieve speed: {values_per_second:.2f} values/s.")
-        print(f"Estimated smooth relations still needed: {relations_needed}.")
-        print(f"Estimated remaining time to collect them: {estimated_seconds:.3e} s.")
+        print(f"Observed smooth-value rate: {smooth_rate:.6f}.")
+        print(f"Estimated additional values to sieve: {estimated_values:.0f}.")
+        print(f"Estimated time to collect them: {estimated_seconds:.3e} s (heuristic).")
 
 
 def quadratic_sieve_factor(
