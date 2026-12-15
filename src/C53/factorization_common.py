@@ -43,6 +43,49 @@ def primes_up_to(limit: int) -> list[int]:
     return [value for value in range(2, limit + 1) if sieve[value]]
 
 
+def is_probable_prime(number: int) -> bool:
+    """Return whether number passes strong Miller-Rabin probable-prime tests.
+
+    The seven-base set is deterministic for integers below 2**64. Larger
+    values are checked against the first 25 prime bases.
+    """
+    if number < 2:
+        return False
+
+    small_primes = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37)
+    for prime in small_primes:
+        if number == prime:
+            return True
+        if number % prime == 0:
+            return False
+
+    odd_part = number - 1
+    powers_of_two = 0
+    while odd_part % 2 == 0:
+        odd_part //= 2
+        powers_of_two += 1
+
+    if number < 1 << 64:
+        witnesses = (2, 325, 9375, 28178, 450775, 9780504, 1795265022)
+    else:
+        witnesses = tuple(primes_up_to(97))
+
+    for witness in witnesses:
+        base = witness % number
+        if base in (0, 1):
+            continue
+        value = pow(base, odd_part, number)
+        if value in (1, number - 1):
+            continue
+        for _ in range(powers_of_two - 1):
+            value = value * value % number
+            if value == number - 1:
+                break
+        else:
+            return False
+    return True
+
+
 def jacobi_symbol(a: int, n: int) -> int:
     """Return the Jacobi symbol (a/n), where n is positive and odd."""
     if n <= 0 or n % 2 == 0:

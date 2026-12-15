@@ -7,8 +7,9 @@ from random import Random
 from time import perf_counter
 
 from .factorization_algorithm import FactorizationAlgorithm
-from .factorization_common import integer_ceil_sqrt
+from .factorization_common import integer_ceil_sqrt, is_probable_prime
 from .gcd import ExtendedEuclidAlgorithm
+from .progress import create_progress_bar
 
 
 @dataclass
@@ -18,8 +19,8 @@ class RhoAttempt:
     start: int
     constant: int
 
-    first_steps: list[tuple[int, int, int, int]]
-    last_steps: list[tuple[int, int, int, int]]
+    first_steps: list[tuple[int, int, int]]
+    last_steps: list[tuple[int, int, int]]
 
     divisor: int
     elapsed: float
@@ -51,33 +52,70 @@ def _pollard_rho_attempt(
     constant: int,
     max_iterations: int,
     func: Callable[[int, int], int] | None = None,
+    progress_bar=None,
 ) -> RhoAttempt:
-    """Run one Floyd-cycle attempt and retain only the first/last five rows."""
+    """Run one Brent-cycle attempt with batched gcd calculations."""
     def f(value: int) -> int:
         if func is not None:
             return func(value, number) % number
         return (value * value + constant) % number
 
-    a = b = start
+    y = start % number
     divisor = 1
     iterations = 0
-    first_steps: list[tuple[int, int, int, int]] = []
-    last_steps: deque[tuple[int, int, int, int]] = deque(maxlen=5)
+    cycle_length = 1
+    batch_size = 128
+    fallback_start = y
+    x = y
+    first_steps: list[tuple[int, int, int]] = []
+    last_steps: deque[tuple[int, int, int]] = deque(maxlen=5)
     started_at = perf_counter()
     interrupted = False
 
+    def record(left: int, right: int) -> None:
+        row = (iterations, left, right)
+        if len(first_steps) < 5:
+            first_steps.append(row)
+        last_steps.append(row)
+        if progress_bar is not None:
+            progress_bar.update(1)
+
     try:
         while divisor == 1 and iterations < max_iterations:
-            # Algorithm 6.1: a advances once, b advances twice.
-            a = f(a)
-            b = f(f(b))
-            divisor = ExtendedEuclidAlgorithm.get_gcd(abs(a - b), number)
-            iterations += 1
+            x = y
+            for _ in range(cycle_length):
+                if iterations >= max_iterations:
+                    break
+                y = f(y)
+                iterations += 1
+                record(x, y)
 
-            row = (iterations, a, b, divisor)
-            if len(first_steps) < 5:
-                first_steps.append(row)
-            last_steps.append(row)
+            offset = 0
+            while offset < cycle_length and divisor == 1 and iterations < max_iterations:
+                fallback_start = y
+                product = 1
+                batch_end = min(batch_size, cycle_length - offset)
+                for _ in range(batch_end):
+                    if iterations >= max_iterations:
+                        break
+                    y = f(y)
+                    product = (product * abs(x - y)) % number
+                    iterations += 1
+                    record(x, y)
+                divisor = ExtendedEuclidAlgorithm.get_gcd(product, number)
+                offset += batch_end
+
+            cycle_length *= 2
+
+        # A batched product can hide the useful factor when it contains
+        # several zero-divisors. Replay the last batch one difference at a time.
+        if divisor == number:
+            divisor = 1
+            while divisor == 1 and iterations < max_iterations:
+                fallback_start = f(fallback_start)
+                divisor = ExtendedEuclidAlgorithm.get_gcd(abs(x - fallback_start), number)
+                iterations += 1
+                record(x, fallback_start)
     except KeyboardInterrupt:
         interrupted = True
 
@@ -102,6 +140,7 @@ def _run_pollard_rho(
     max_iterations: int = 2_000_000,
     max_attempts: int = 100,
     seed: int = 53,
+    progress: bool | None = None,
 ) -> PollardRhoResult:
     """Find a non-trivial divisor using Pollard's rho method.
 
@@ -130,19 +169,54 @@ def _run_pollard_rho(
             "success", "even-input shortcut",
         )
 
+    if is_probable_prime(number):
+        return PollardRhoResult(
+            number, None, [], perf_counter() - total_started,
+            "prime", "Miller-Rabin probable-prime precheck",
+        )
+
     rng = Random(seed)
     attempts: list[RhoAttempt] = []
     current_start = start % number
     current_constant = constant
     failed_starts = 0
     mapping = "custom func(x, n)" if func is not None else "f(x) = (x^2 + k) mod n"
+    attempts_in_round = 0
+    per_attempt_iterations = max_iterations
+    expected_iterations = integer_ceil_sqrt(integer_ceil_sqrt(number))
+    progress_bar = create_progress_bar(
+        total=per_attempt_iterations * max_attempts,
+        desc="Pollard rho",
+        unit="iter",
+        enabled=progress,
+    )
+    progress_bar.set_eta_work_remaining(expected_iterations)
 
     try:
-        for _ in range(max_attempts):
+        while True:
+            current_attempt = len(attempts) + 1
+            progress_bar.set_attempt(current_attempt)
+            progress_bar.set_description(f"attempt {current_attempt}")
+            progress_bar.set_postfix(
+                budget=per_attempt_iterations,
+                total_iterations=sum(item.iterations for item in attempts),
+                eta_model="balanced semiprime O(n^1/4)",
+            )
             attempt = _pollard_rho_attempt(
-                number, current_start, current_constant, max_iterations, func
+                number,
+                current_start,
+                current_constant,
+                per_attempt_iterations,
+                func,
+                progress_bar,
             )
             attempts.append(attempt)
+            attempts_in_round += 1
+            progress_bar.set_postfix(
+                budget=per_attempt_iterations,
+                total_iterations=sum(item.iterations for item in attempts),
+                divisor=attempt.divisor,
+            )
 
             if 1 < attempt.divisor < number:
                 return PollardRhoResult(
@@ -155,20 +229,25 @@ def _run_pollard_rho(
                     perf_counter() - total_started, "interrupted", mapping,
                 )
 
-            # d=n gives an unhelpful collision; d=1 means the limit expired.
             failed_starts += 1
             current_start = rng.randrange(2, number - 1)
             if failed_starts == 5 and func is None:
                 current_constant = rng.randrange(1, number - 1)
                 failed_starts = 0
+
+            # max_attempts is a tuning interval, not a terminal failure count.
+            if attempts_in_round >= max_attempts:
+                attempts_in_round = 0
+                per_attempt_iterations *= 2
+                progress_bar.add_budget(per_attempt_iterations * max_attempts)
+                if func is None:
+                    current_constant = rng.randrange(1, number - 1)
     except KeyboardInterrupt:
         return PollardRhoResult(
             number, None, attempts, perf_counter() - total_started, "interrupted", mapping
         )
-
-    return PollardRhoResult(
-        number, None, attempts, perf_counter() - total_started, "attempt_limit", mapping
-    )
+    finally:
+        progress_bar.close()
 
 
 class PollardRho(FactorizationAlgorithm[PollardRhoResult]):
@@ -183,6 +262,7 @@ class PollardRho(FactorizationAlgorithm[PollardRhoResult]):
         max_iterations: int = 2_000_000,
         max_attempts: int = 100,
         seed: int = 53,
+        progress: bool | None = None,
     ) -> None:
         self.func = func
         self.start = start
@@ -190,6 +270,7 @@ class PollardRho(FactorizationAlgorithm[PollardRhoResult]):
         self.max_iterations = max_iterations
         self.max_attempts = max_attempts
         self.seed = seed
+        self.progress = progress
 
     def factor(self, number: int) -> PollardRhoResult:
         return _run_pollard_rho(
@@ -200,6 +281,7 @@ class PollardRho(FactorizationAlgorithm[PollardRhoResult]):
             max_iterations=self.max_iterations,
             max_attempts=self.max_attempts,
             seed=self.seed,
+            progress=self.progress,
         )
 
     def print_report(self, result: PollardRhoResult) -> None:
@@ -215,6 +297,7 @@ def pollard_rho(
     max_iterations: int = 2_000_000,
     max_attempts: int = 100,
     seed: int = 53,
+    progress: bool | None = None,
 ) -> PollardRhoResult:
     """Compatibility wrapper for :class:`PollardRho`."""
     return PollardRho(
@@ -224,6 +307,7 @@ def pollard_rho(
         max_iterations=max_iterations,
         max_attempts=max_attempts,
         seed=seed,
+        progress=progress,
     ).factor(number)
 
 
@@ -236,6 +320,7 @@ def pollard_rho_factor(
     max_iterations: int = 2_000_000,
     max_attempts: int = 100,
     seed: int = 53,
+    progress: bool | None = None,
 ) -> int:
     """Return one non-trivial factor, or raise RuntimeError if none was found."""
     result = pollard_rho(
@@ -246,6 +331,7 @@ def pollard_rho_factor(
         max_iterations=max_iterations,
         max_attempts=max_attempts,
         seed=seed,
+        progress=progress,
     )
     if result.factor is None:
         raise RuntimeError(f"Pollard rho did not find a factor (status: {result.status})")
@@ -253,44 +339,55 @@ def pollard_rho_factor(
 
 
 def print_pollard_rho_report(result: PollardRhoResult) -> None:
-    """Print the parameters, trace excerpts, timings and conclusion."""
+    """Print the first and last attempt traces using the lab notation."""
     n = result.number
     print("=" * 78)
     print("POLLARD RHO METHOD")
     print(f"n = {n}")
     print(f"Mapping: {result.mapping}")
-    print("Iteration: a <- f(a), b <- f(f(b)), d <- gcd(|a - b|, n)")
+    print("Cycle detection: Brent + batched GCD.")
+    print(f"Total attempts: {len(result.attempts)}")
 
-    for index, attempt in enumerate(result.attempts, start=1):
-        parameters = f"c = {attempt.start}"
-        if result.mapping.startswith("f(x)"):
-            parameters += f", k = {attempt.constant}"
-        print(f"\nATTEMPT {index}: {parameters}")
-        print(f"Iterations: {attempt.iterations}")
-        print(" iter | a | b | gcd(|a-b|, n)")
-        print("------+" + "-" * 69)
+    if result.attempts:
+        displayed_attempts = [(1, result.attempts[0], "first")]
+        if len(result.attempts) > 1:
+            displayed_attempts.append((len(result.attempts), result.attempts[-1], "last"))
+        if len(result.attempts) > 2:
+            print(f"Intermediate attempts omitted: {len(result.attempts) - 2}.")
 
-        rows = attempt.first_steps
-        if attempt.iterations > 10:
-            rows = rows + attempt.last_steps
-        elif attempt.iterations > 5:
-            # The first list contains the first five rows; append the remaining rows.
-            rows = rows + [row for row in attempt.last_steps if row[0] > 5]
+        for attempt_index, attempt, label in displayed_attempts:
+            print(f"\nATTEMPT {attempt_index} ({label})")
+            print(f"Start value c: {attempt.start}")
+            if result.mapping.startswith("f(x)"):
+                print(f"Polynomial parameter k: {attempt.constant}")
+            print(f"Iterations: {attempt.iterations}")
+            print("iter | a | b | gcd(a - b, n)")
+            print("-----+---+---+----------------")
 
-        for index_in_rows, (iteration, a, b, divisor) in enumerate(rows):
-            if attempt.iterations > 10 and index_in_rows == 5:
-                print("  ... | ... | ... | ...")
-            print(f"{iteration:>5} | {a} | {b} | {divisor}")
+            rows = attempt.first_steps
+            if attempt.iterations > 10:
+                rows = rows + attempt.last_steps
+            elif attempt.iterations > 5:
+                rows = rows + [row for row in attempt.last_steps if row[0] > 5]
 
-        if 1 < attempt.divisor < n:
-            print(f"Result: non-trivial divisor d = {attempt.divisor} found.")
-        elif attempt.divisor == n:
-            print("Result: d = n; this attempt failed and was restarted.")
-        elif attempt.interrupted:
-            print("Result: interrupted by the user.")
-        else:
-            print("Result: iteration limit reached with d = 1; another start was tried.")
-        print(f"Attempt time: {attempt.elapsed:.6f} s")
+            for row_index, (iteration, a, b) in enumerate(rows):
+                if attempt.iterations > 10 and row_index == 5:
+                    print(" ... | ... | ... | ...")
+                step_gcd = ExtendedEuclidAlgorithm.get_gcd(abs(a - b), n)
+                print(f"{iteration:>4} | {a} | {b} | {step_gcd}")
+
+            print(f"Brent batch GCD: {attempt.divisor}")
+            if 1 < attempt.divisor < n:
+                print("Attempt result: factor found.")
+            elif attempt.divisor == n:
+                print("Attempt result: gcd = n; retry.")
+            elif attempt.interrupted:
+                print("Attempt result: interrupted.")
+            else:
+                print("Attempt result: iteration limit reached.")
+            print(f"Attempt time: {attempt.elapsed:.6f} s")
+    else:
+        print("No attempts were run.")
 
     print("\nSUMMARY")
     print(f"Status: {result.status}")
@@ -301,14 +398,13 @@ def print_pollard_rho_report(result: PollardRhoResult) -> None:
         p, q = result.factor, n // result.factor
         print(f"Factorization: {n} = {p} * {q}")
         print(f"Verification: {p} * {q} = {p * q}")
-        print("Conclusion: 1 < gcd(|a-b|, n) < n, so a non-trivial divisor was found.")
+        print("Conclusion: factor found.")
     elif result.status == "prime":
-        print("No non-trivial factor: n is one of the primes 2 or 3.")
+        print("Conclusion: probable prime.")
     else:
-        print("No non-trivial divisor was found; this does not prove that n is prime.")
+        print("Conclusion: no factor found (not a primality proof).")
         expected = integer_ceil_sqrt(integer_ceil_sqrt(n))
-        print("Heuristic estimate for a balanced semiprime: O(n^(1/4)) iterations.")
-        print(f"Approximate expected work: {expected} iterations.")
+        print(f"Balanced-semiprime estimate: ~{expected} iterations (O(n^(1/4))).")
         if result.total_iterations and result.elapsed > 0:
             speed = result.total_iterations / result.elapsed
             remaining = max(0, expected - result.total_iterations)

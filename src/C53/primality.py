@@ -1,5 +1,7 @@
 """implements probabilistic primality tests"""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from abc import ABC, abstractmethod
 from timeit import repeat
