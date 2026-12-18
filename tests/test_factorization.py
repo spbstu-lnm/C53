@@ -370,6 +370,7 @@ class FactorizationTests(unittest.TestCase):
                 divisor=1,
                 elapsed=0.05,
                 bound=1_000,
+                operation_elapsed=0.04,
             )
             for index in range(5)
         )
@@ -531,7 +532,7 @@ class FactorizationTests(unittest.TestCase):
             self.assertEqual(len(status_before), len(status_after))
             self.assertIn("try 00000001", status_after)
             self.assertIn("ETA~", status_after)
-            self.assertIn("WC~10^123s", status_after)
+            self.assertIn("WC~   10^123s", status_after)
             self.assertIn("worst_case_eta=10^123s", output.getvalue())
             self.assertIn("work_total=1", output.getvalue())
             self.assertIn("budget=100", output.getvalue())
