@@ -193,8 +193,8 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                     estimate = self._estimate_attempt_cost(
                         number, current_bound, attempts, attempts_per_bound
                     )
-                    # There is no defensible per-input estimate for the number
-                    # of bases needed; keep the factor ETA explicitly unavailable.
+                    # Keep the existing heuristic ETA separate: p-1 does
+                    # not estimate relation/series completion for stop-on-eta.
                     progress_bar.set_eta_work_remaining(None)
                     progress_bar.set_postfix(
                         B=current_bound,
