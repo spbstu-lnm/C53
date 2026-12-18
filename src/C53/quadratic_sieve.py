@@ -360,8 +360,9 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
             len(result.factor_base),
         )
         print(
-            "Worst-case factor ETA (trial-division fallback, O(sqrt(n)*log(n)) "
-            f"candidate checks): {format_log10_seconds(worst_case_eta)}."
+            "Worst-case factor ETA (trial-division fallback, "
+            "O(A*I*log(sqrt(n)/B0)) candidate checks): "
+            f"{format_log10_seconds(worst_case_eta)}."
         )
         if result.main_operation_count:
             print(
