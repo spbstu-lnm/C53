@@ -54,7 +54,7 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
   values in the intervals needed for the factor-base bound to reach
   `ceil(sqrt(n))`; at that point the algorithm's direct prime check finds a
   factor of a composite input. Its upper-bound candidate count is
-  `ceil(log2(ceil(sqrt(n))/B0)) * max_attempts * interval`.
+  `max(0, ceil(log2(ceil(sqrt(n))/B0))) * max_attempts * interval`.
 - CFRAC times the factor-base smoothness test of each convergent. Its factor-base
   bound grows linearly by `B0` per stage. The estimate includes every pass
   budget in every stage up to `ceil(sqrt(n)/B0)` stages; the per-stage
