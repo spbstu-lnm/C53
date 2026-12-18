@@ -164,6 +164,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                         return self._result(
                             number, None, base, (root, x), intervals, relations,
                             None, None, started, "eta_ready", base_history, values_checked,
+                            main_operation_elapsed, main_operation_count,
                         )
 
                 first_x = interval_end + 1
