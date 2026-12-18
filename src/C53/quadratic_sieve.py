@@ -1,6 +1,7 @@
 """A small, transparent quadratic sieve implementation."""
 
 from dataclasses import dataclass
+from math import log10
 from time import perf_counter
 
 from .factorization_algorithm import (
@@ -11,7 +12,9 @@ from .factorization_common import (
     SmoothRelation, factor_base, factor_from_relations, factor_over_base, integer_ceil_sqrt,
     is_probable_prime, primes_up_to,
 )
-from .progress import create_progress_bar
+from .progress import (
+    create_progress_bar, estimate_log10_seconds, format_log10_seconds,
+)
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,8 @@ class QuadraticSieveResult:
     status: str
     base_history: tuple[tuple[int, int, int | None], ...] = ()
     values_checked: int = 0
+    main_operation_elapsed: float = 0.0
+    main_operation_count: int = 0
 
 
 def format_exponent_vector(exponents: tuple[int, ...], compact_threshold: int = 20) -> str:
@@ -81,6 +86,8 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         first_x = root
         last_processed_x = root - 1
         values_checked = 0
+        main_operation_elapsed = 0.0
+        main_operation_count = 0
         growth_period = self.max_attempts
         attempt = 0
         progress_bar = create_progress_bar(
@@ -112,7 +119,10 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
 
                 for x in range(interval_start, interval_end + 1):
                     value = x * x - number
+                    operation_started = perf_counter()
                     exponents = factor_over_base(value, base)
+                    main_operation_elapsed += perf_counter() - operation_started
+                    main_operation_count += 1
                     if exponents is not None:
                         relations.append(SmoothRelation(x, value, tuple(exponents)))
 
@@ -122,6 +132,12 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                     last_processed_x = x
                     intervals[-1] = (interval_start, x)
                     progress_bar.update(1)
+                    progress_bar.set_complexity_eta_log10_seconds(
+                        self._estimate_worst_case_eta_log10_seconds(
+                            number, self.bound, progress_bar.n,
+                            main_operation_elapsed, main_operation_count, len(base),
+                        )
+                    )
 
                     if exponents is not None:
                         relations_needed = max(1, len(base) + 8 - len(relations))
@@ -141,6 +157,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                             return self._result(
                                 number, factor, base, (root, x), intervals, relations,
                                 s, t, started, "success", base_history, values_checked,
+                                main_operation_elapsed, main_operation_count,
                             )
 
                     if self.stop_on_eta and progress_bar.eta_seconds is not None:
@@ -162,6 +179,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                                 number, prime, new_base, (root, last_processed_x),
                                 intervals, relations, None, None, started, "success",
                                 base_history, values_checked,
+                                main_operation_elapsed, main_operation_count,
                             )
                     if len(new_base) > len(base):
                         extended: list[SmoothRelation] = []
@@ -190,6 +208,7 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
             return self._result(
                 number, None, base, (root, last_processed_x), intervals, relations,
                 None, None, started, "interrupted", base_history, values_checked,
+                main_operation_elapsed, main_operation_count,
             )
         finally:
             progress_bar.close()
@@ -212,6 +231,8 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         status: str,
         base_history: list[tuple[int, int, int | None]] | tuple[tuple[int, int, int | None], ...] = (),
         values_checked: int = 0,
+        main_operation_elapsed: float = 0.0,
+        main_operation_count: int = 0,
     ) -> QuadraticSieveResult:
         return QuadraticSieveResult(
             number=number,
@@ -226,6 +247,43 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
             status=status,
             base_history=tuple(base_history),
             values_checked=values_checked,
+            main_operation_elapsed=main_operation_elapsed,
+            main_operation_count=main_operation_count,
+        )
+
+    def _estimate_worst_case_eta_log10_seconds(
+        self,
+        number: int,
+        initial_bound: int,
+        completed_checks: int,
+        measured_seconds: float,
+        measured_checks: int,
+        current_base_size: int,
+    ) -> float | None:
+        """Estimate the remaining bounded search through O(sqrt(n)*log n) intervals.
+
+        The factor base doubles after each ``max_attempts`` intervals.  Once
+        its bound reaches ceil(sqrt(n)), the algorithm's direct prime check
+        must find a non-trivial factor of a composite input.
+        """
+        root = integer_ceil_sqrt(number)
+        bound = initial_bound
+        stages = 0
+        while bound < root:
+            stages += 1
+            bound *= 2
+        total_checks = stages * self.max_attempts * self.interval
+        remaining_checks = max(0, total_checks - completed_checks)
+        if remaining_checks == 0 or current_base_size <= 0:
+            return None
+        max_base_size = root + 1
+        return estimate_log10_seconds(
+            remaining_checks,
+            measured_seconds,
+            measured_checks,
+            complexity_scale_log10=(
+                log10(max_base_size) - log10(current_base_size)
+            ),
         )
 
     def print_report(self, result: QuadraticSieveResult) -> None:
@@ -277,6 +335,24 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         found = len(result.relations)
         estimate = estimate_smooth_relation_eta(result.elapsed, found, target)
         print(f"Smooth relations: {found}/{target}.")
+        worst_case_eta = self._estimate_worst_case_eta_log10_seconds(
+            result.number,
+            self.bound,
+            result.values_checked,
+            result.main_operation_elapsed,
+            result.main_operation_count,
+            len(result.factor_base),
+        )
+        print(
+            "Worst-case factor ETA (trial-division fallback, O(sqrt(n)*log(n)) "
+            f"candidate checks): {format_log10_seconds(worst_case_eta)}."
+        )
+        if result.main_operation_count:
+            print(
+                "Measured factor-base checks: "
+                f"{result.main_operation_count}; "
+                f"total check time: {result.main_operation_elapsed:.6f} s."
+            )
         if estimate is None:
             print("Relation ETA: n/a.")
         else:
