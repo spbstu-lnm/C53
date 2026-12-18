@@ -83,6 +83,8 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         stage_work_budget = (
             self.max_iterations * self.max_attempts * (self.max_attempts + 1) // 2
         )
+        max_stages = (root_bound + self.bound - 1) // self.bound
+        max_total_convergents = max_stages * stage_work_budget
         progress_bar = create_progress_bar(
             total=stage_work_budget,
             desc="CFRAC",
@@ -122,7 +124,8 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                 )
                 base, convergents, relations, _, _, _, examined, interrupted, eta_ready = self._run_attempt(
                     number, root, current_bound, iteration_limit, progress_bar,
-                    current_base, seen_relations, main_operation_stats,
+                    current_base, seen_relations, max_total_convergents,
+                    root_bound, main_operation_stats,
                 )
                 current_base = base
                 convergents_examined += examined
@@ -240,6 +243,9 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         measured_seconds: float,
         measured_convergents: int,
         base_size: int,
+        *,
+        root_bound: int | None = None,
+        max_total_convergents: int | None = None,
     ) -> float | None:
         """Estimate remaining work through the direct trial-division fallback.
 
@@ -248,13 +254,16 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         so the direct prime check finds it after at most ceil(sqrt(n)/B)
         stages. Each stage can examine at most the sum of all pass budgets.
         """
-        root_bound = integer_ceil_sqrt(number)
-        max_stages = (root_bound + self.bound - 1) // self.bound
-        stage_budget = (
-            self.max_iterations * self.max_attempts * (self.max_attempts + 1) // 2
+        root_bound = (
+            root_bound if root_bound is not None else integer_ceil_sqrt(number)
         )
-        max_total = max_stages * stage_budget
-        remaining = max(0, max_total - completed_convergents)
+        if max_total_convergents is None:
+            max_stages = (root_bound + self.bound - 1) // self.bound
+            stage_budget = (
+                self.max_iterations * self.max_attempts * (self.max_attempts + 1) // 2
+            )
+            max_total_convergents = max_stages * stage_budget
+        remaining = max(0, max_total_convergents - completed_convergents)
         if remaining == 0 or base_size <= 0:
             return None
         return estimate_log10_seconds(
@@ -275,6 +284,8 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         progress_bar=None,
         base: list[int] | None = None,
         known_relation_lefts: set[int] | None = None,
+        max_total_convergents: int = 0,
+        root_bound: int = 0,
         operation_stats: list[float | int] | None = None,
     ) -> tuple[
         list[int], list[tuple[int, int]], list[SmoothRelation],
@@ -324,6 +335,8 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                                 operation_stats[0],
                                 operation_stats[1],
                                 len(base),
+                                root_bound=root_bound,
+                                max_total_convergents=max_total_convergents,
                             )
                         )
                     if exponents is not None:
