@@ -1,6 +1,7 @@
 """Continued-fraction factorisation (CFRAC) for odd composite integers."""
 
 from dataclasses import dataclass
+from math import log10
 from time import perf_counter
 
 from .factorization_algorithm import (
@@ -8,10 +9,13 @@ from .factorization_algorithm import (
     format_factor_base_history, format_integer,
 )
 from .factorization_common import (
-    SmoothRelation, factor_base, factor_from_relations, factor_over_base, integer_sqrt,
+    SmoothRelation, factor_base, factor_from_relations, factor_over_base,
+    integer_ceil_sqrt, integer_sqrt,
     is_probable_prime, primes_up_to,
 )
-from .progress import create_progress_bar
+from .progress import (
+    create_progress_bar, estimate_log10_seconds, format_log10_seconds,
+)
 
 
 @dataclass(frozen=True)
@@ -28,6 +32,8 @@ class ContinuedFractionResult:
     status: str
     convergents_examined: int = 0
     base_history: tuple[tuple[int, int, int | None], ...] = ()
+    main_operation_elapsed: float = 0.0
+    main_operation_count: int = 0
 
 
 class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionResult]):
@@ -57,6 +63,7 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         if number % 2 == 0:
             return self._result(number, 2, (2,), (), (), (), None, None, started, "success")
         root = integer_sqrt(number)
+        root_bound = integer_ceil_sqrt(number)
         if root * root == number:
             return self._result(number, root, (), (), (), (), root, root, started, "success")
 
@@ -72,9 +79,12 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         attempt = 0
         current_base: list[int] = []
         current_bound = self.bound
+        main_operation_stats: list[float | int] = [0.0, 0]
         stage_work_budget = (
             self.max_iterations * self.max_attempts * (self.max_attempts + 1) // 2
         )
+        max_stages = (root_bound + self.bound - 1) // self.bound
+        max_total_convergents = max_stages * stage_work_budget
         progress_bar = create_progress_bar(
             total=stage_work_budget,
             desc="CFRAC",
@@ -114,7 +124,8 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                 )
                 base, convergents, relations, _, _, _, examined, interrupted, eta_ready = self._run_attempt(
                     number, root, current_bound, iteration_limit, progress_bar,
-                    current_base, seen_relations,
+                    current_base, seen_relations, max_total_convergents,
+                    main_operation_stats,
                 )
                 current_base = base
                 convergents_examined += examined
@@ -157,19 +168,21 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                     return self._result(
                         number, factor, current_base, attempt_bounds, convergent_samples,
                         all_relations, s, t, started, "success", convergents_examined,
-                        base_history,
+                        base_history, main_operation_stats[0], main_operation_stats[1],
                     )
                 if interrupted:
                     return self._result(
                         number, None, current_base, attempt_bounds, convergent_samples,
                         all_relations, None, None, started, "interrupted",
                         convergents_examined, base_history,
+                        main_operation_stats[0], main_operation_stats[1],
                     )
                 if eta_ready:
                     return self._result(
                         number, None, current_base, attempt_bounds, convergent_samples,
                         all_relations, None, None, started, "eta_ready",
                         convergents_examined, base_history,
+                        main_operation_stats[0], main_operation_stats[1],
                     )
 
                 attempt += 1
@@ -180,6 +193,7 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                 number, None, current_base, attempt_bounds, convergent_samples,
                 all_relations, None, None, started, "interrupted",
                 convergents_examined, base_history,
+                main_operation_stats[0], main_operation_stats[1],
             )
         finally:
             progress_bar.close()
@@ -202,6 +216,8 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         status: str,
         convergents_examined: int = 0,
         base_history: list[tuple[int, int, int | None]] | tuple[tuple[int, int, int | None], ...] = (),
+        main_operation_elapsed: float = 0.0,
+        main_operation_count: int = 0,
     ) -> ContinuedFractionResult:
         return ContinuedFractionResult(
             number=number,
@@ -216,6 +232,8 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
             status=status,
             convergents_examined=convergents_examined,
             base_history=tuple(base_history),
+            main_operation_elapsed=main_operation_elapsed,
+            main_operation_count=main_operation_count,
         )
 
     def _run_attempt(
@@ -227,6 +245,8 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         progress_bar=None,
         base: list[int] | None = None,
         known_relation_lefts: set[int] | None = None,
+        max_total_convergents: int = 0,
+        operation_stats: list[float | int] | None = None,
     ) -> tuple[
         list[int], list[tuple[int, int]], list[SmoothRelation],
         int | None, int | None, int | None, int, bool, bool
@@ -258,11 +278,28 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                 if len(convergents) < 5:
                     convergents.append((numerator, numerator * numerator % number))
                 convergents_examined += 1
+                operation_started = perf_counter()
                 exponents = factor_over_base(value, base)
+                if operation_stats is not None:
+                    operation_stats[0] += perf_counter() - operation_started
+                    operation_stats[1] += 1
                 if exponents is not None:
                     relations.append(SmoothRelation(numerator, value, tuple(exponents)))
                 if progress_bar is not None:
                     progress_bar.update(1)
+                    if operation_stats is not None:
+                        remaining = max(0, max_total_convergents - progress_bar.n)
+                        progress_bar.set_complexity_eta_log10_seconds(
+                            estimate_log10_seconds(
+                                remaining,
+                                operation_stats[0],
+                                operation_stats[1],
+                                complexity_scale_log10=(
+                                    log10(integer_ceil_sqrt(number) + 1)
+                                    - log10(max(1, len(base)))
+                                ),
+                            )
+                        )
                     if exponents is not None:
                         smooth_count = len(
                             known_relation_lefts | {relation.left for relation in relations}
@@ -343,6 +380,32 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         found = len(result.relations)
         estimate = estimate_smooth_relation_eta(result.elapsed, found, target)
         print(f"Smooth relations: {found}/{target}.")
+        root_bound = integer_ceil_sqrt(result.number)
+        max_stages = (root_bound + self.bound - 1) // self.bound
+        stage_work_budget = (
+            self.max_iterations * self.max_attempts * (self.max_attempts + 1) // 2
+        )
+        max_total_convergents = max_stages * stage_work_budget
+        remaining_convergents = max(0, max_total_convergents - result.convergents_examined)
+        worst_case_eta = estimate_log10_seconds(
+            remaining_convergents,
+            result.main_operation_elapsed,
+            result.main_operation_count,
+            complexity_scale_log10=(
+                log10(root_bound + 1) - log10(max(1, len(result.factor_base)))
+            ),
+        )
+        print(
+            "Worst-case factor ETA (trial-division fallback, "
+            f"O((sqrt(n)/B)*I*A^2) convergent checks): "
+            f"{format_log10_seconds(worst_case_eta)}."
+        )
+        if result.main_operation_count:
+            print(
+                "Measured factor-base checks: "
+                f"{result.main_operation_count}; "
+                f"total check time: {result.main_operation_elapsed:.6f} s."
+            )
         if estimate is None:
             print("Relation ETA: n/a.")
         else:
