@@ -1,14 +1,17 @@
 """Pollard's p-1 integer factorisation method with adaptive stage-one bounds."""
 
 from dataclasses import dataclass
+from math import log10
 from random import Random
 from statistics import median
 from time import perf_counter
 
 from .factorization_algorithm import FactorizationAlgorithm, format_sequence
-from .factorization_common import is_probable_prime, primes_up_to
+from .factorization_common import integer_ceil_sqrt, is_probable_prime, primes_up_to
 from .gcd import ExtendedEuclidAlgorithm
-from .progress import create_progress_bar
+from .progress import (
+    create_progress_bar, estimate_log10_seconds, format_log10_seconds,
+)
 
 
 @dataclass(frozen=True)
@@ -20,6 +23,7 @@ class PollardPMinusOneAttempt:
     elapsed: float
     bound: int = 0
     completed: bool = True
+    operation_elapsed: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -168,18 +172,24 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                             bound_changes, bound_history,
                         )
 
+                    operation_started = perf_counter()
                     value = pow(base, stage_exponent, number)
+                    operation_elapsed = perf_counter() - operation_started
                     divisor = ExtendedEuclidAlgorithm.get_gcd(abs(value - 1), number)
                     elapsed = perf_counter() - current_attempt_started
                     attempts.append(
                         PollardPMinusOneAttempt(
                             base, exponents, initial_divisor, divisor, elapsed, current_bound,
+                            operation_elapsed=operation_elapsed,
                         )
                     )
                     current_attempt_started = None
                     current_base = None
                     stage_attempts += 1
                     progress_bar.update(1)
+                    progress_bar.set_complexity_eta_log10_seconds(
+                        self._estimate_factor_eta_log10_seconds(number, attempts)
+                    )
                     estimate = self._estimate_attempt_cost(
                         number, current_bound, attempts, attempts_per_bound
                     )
@@ -381,7 +391,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             for attempt in attempts
             if attempt.completed
             and attempt.divisor is not None
-            and attempt.elapsed > 0
+            and attempt.operation_elapsed > 0
             and attempt.bound >= 2
             and not (
                 attempt.initial_divisor is not None
@@ -396,7 +406,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         batch_seconds = None
         if len(recent) >= minimum_calibration_attempts:
             coefficients = [
-                attempt.elapsed / (attempt.bound * bit_length * bit_length)
+                attempt.operation_elapsed / (attempt.bound * bit_length * bit_length)
                 for attempt in recent
             ]
             seconds_per_attempt = median(coefficients) * (
@@ -410,6 +420,36 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
             seconds_per_attempt=seconds_per_attempt,
             batch_seconds=batch_seconds,
             calibration_attempts=len(recent),
+        )
+
+    @staticmethod
+    def _estimate_factor_eta_log10_seconds(
+        number: int,
+        attempts: tuple[PollardPMinusOneAttempt, ...] | list[PollardPMinusOneAttempt],
+    ) -> float | None:
+        """Estimate an exhaustive worst-case base sweep using O(n^2*k^2).
+
+        A base test costs O(B*k^2): log(M(B)) is O(B), and a modular
+        multiplication of k-bit operands is bounded by O(k^2).  For a
+        deliberately pessimistic bound, use B=n-1 and all n-3 admissible
+        bases.  The measured operation is the modular exponentiation itself.
+        """
+        bit_length = number.bit_length()
+        samples = [
+            attempt.operation_elapsed / (attempt.bound * bit_length * bit_length)
+            for attempt in attempts
+            if attempt.completed and attempt.operation_elapsed > 0 and attempt.bound >= 2
+        ]
+        if not samples:
+            return None
+        remaining_bases = max(0, number - 3 - len(attempts))
+        if remaining_bases == 0:
+            return None
+        return estimate_log10_seconds(
+            remaining_bases,
+            median(samples),
+            1,
+            complexity_scale_log10=log10(number - 1) + 2 * log10(bit_length),
         )
 
     def _print_remaining_estimate(self, result: PollardPMinusOneResult) -> None:
@@ -442,7 +482,13 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
                 f"Next batch ({result.attempts_per_bound} bases): "
                 f"{estimate.batch_seconds:.3e} s."
             )
-        print("Time to factor: n/a.")
+        worst_case_eta = self._estimate_factor_eta_log10_seconds(
+            result.number, result.attempts
+        )
+        print(
+            "Worst-case factor ETA (exhaustive base sweep, O(n^2*k^2)): "
+            f"{format_log10_seconds(worst_case_eta)}."
+        )
 
 
     @staticmethod
