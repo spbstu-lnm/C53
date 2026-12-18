@@ -38,17 +38,33 @@ PYTHONPATH=src python3 -m C53 17481287273784373987 rho --no-progress
 - Detailed values such as `work_total`, `budget`, the current bound, divisor
   and smooth-relation count are printed separately to stdout every five seconds.
   They do not update the status line.
-- Pollard rho estimates work using the balanced-semiprime heuristic
-  `O(n^(1/4))`. The quadratic sieve and CFRAC extrapolate from the observed
-  smooth-relation rate. Pollard p-1 estimates the per-base and next-batch
-  runtime from `O(B*k^2)` (`k = bit_length(n)`) and calibrates it using the
-  median of at least five recent attempts normalised by `B*k^2`.
-  It reports the estimated time per base and for the next configured batch.
-  A total time-to-factor ETA is intentionally not reported: the complexity
-  gives the cost per attempt, while the number of useful bases depends on the
-  actual smoothness and multiplicative orders modulo the unknown factors.
-  Dickman smoothness probabilities describe averages over random integers,
-  not independent success chances for successive bases of one fixed input.
+- The fixed status line keeps two independent estimates. `ETA~` is the
+  existing heuristic estimate based on observed rho work or the smooth-relation
+  rate of QS/CFRAC. The `--stop-on-eta` option continues to use only this
+  heuristic estimate; it does not stop when the separate worst-case estimate
+  becomes available.
+- `WC~` is a deliberately pessimistic complexity estimate calibrated by timing
+  the main operation of each method. Pollard p-1 times modular exponentiation
+  and models an exhaustive sweep of all `n-3` admissible bases with
+  `B = n-1`, giving `O(n^2*k^2)` work (`k = bit_length(n)`). The method
+  samples bases with replacement, so this is a complexity model rather than
+  a deterministic runtime guarantee.
+- For the quadratic sieve, the timed operation is the factor-base smoothness
+  test `factor_over_base(x*x - n, base)`. The estimate counts all candidate
+  values in the intervals needed for the factor-base bound to reach
+  `ceil(sqrt(n))`; at that point the algorithm's direct prime check finds a
+  factor of a composite input. Its upper-bound candidate count is
+  `max(0, ceil(log2(ceil(sqrt(n))/B0))) * max_attempts * interval`.
+- CFRAC times the factor-base smoothness test of each convergent. Its factor-base
+  bound grows linearly by `B0` per stage. The estimate includes every pass
+  budget in every stage up to `ceil(sqrt(n)/B0)` stages; the per-stage
+  convergent budget is
+  `max_iterations * max_attempts * (max_attempts + 1) / 2`. QS and CFRAC
+  scale the measured smoothness-test cost to the largest possible factor-base
+  size, bounded by `ceil(sqrt(n)) + 1`.
+- These worst-case estimates are intentionally loose and are displayed in
+  logarithmic form for very large durations. They do not replace the heuristic
+  series/relation estimates shown in the final reports.
 - `--no-progress` disables the progress bar. Library users can pass
   `progress=False` to an algorithm constructor; the default `None` lets
   `tqdm` automatically detect whether the output is interactive.

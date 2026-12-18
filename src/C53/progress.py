@@ -1,9 +1,49 @@
 """Stable terminal status and periodic detailed progress reporting."""
 
 import sys
+from math import isfinite, log10
 from time import perf_counter
 
 from tqdm import tqdm
+
+
+def estimate_log10_seconds(
+    remaining_operations: int,
+    measured_operation_seconds: float,
+    measured_operations: int,
+    *,
+    complexity_scale_log10: float = 0.0,
+) -> float | None:
+    """Estimate remaining seconds in log10 space from measured operation cost.
+
+    ``complexity_scale_log10`` scales the measured operation to the
+    worst-case operation size without overflowing for very large integers.
+    """
+    if (
+        remaining_operations <= 0
+        or measured_operations <= 0
+        or measured_operation_seconds <= 0
+        or not isfinite(measured_operation_seconds)
+        or not isfinite(complexity_scale_log10)
+    ):
+        return None
+    average_seconds = measured_operation_seconds / measured_operations
+    if average_seconds <= 0 or not isfinite(average_seconds):
+        return None
+    return (
+        log10(remaining_operations)
+        + log10(average_seconds)
+        + complexity_scale_log10
+    )
+
+
+def format_log10_seconds(log10_seconds: float | None) -> str:
+    """Format a base-10 logarithmic duration without overflowing."""
+    if log10_seconds is None or not isfinite(log10_seconds):
+        return "n/a"
+    if log10_seconds < 6:
+        return f"{10 ** log10_seconds:.3g}s"
+    return f"10^{log10_seconds:.3g}s"
 
 
 class SearchProgress:
@@ -37,6 +77,7 @@ class SearchProgress:
         self._attempt = 0
         self._work_done = 0
         self._eta_work_remaining: float | None = None
+        self._complexity_eta_log10_seconds: float | None = None
 
         if enabled is None:
             self._display_enabled = (
@@ -118,6 +159,21 @@ class SearchProgress:
         self._eta_work_remaining = work_units
         self._refresh_status()
 
+    @property
+    def complexity_eta_log10_seconds(self) -> float | None:
+        """Return the separate worst-case complexity ETA in log10 seconds."""
+        return self._complexity_eta_log10_seconds
+
+    def set_complexity_eta_log10_seconds(self, value: float | None) -> None:
+        """Set the worst-case ETA independently of the heuristic ETA.
+
+        The heuristic ETA remains the value used by ``stop_on_eta``.
+        """
+        if value is not None and not isfinite(value):
+            raise ValueError("complexity ETA must be finite or None")
+        self._complexity_eta_log10_seconds = value
+        self._refresh_status()
+
     def set_postfix(self, **metrics: object) -> None:
         """Store volatile method metrics for the periodic stdout report."""
         self._metrics = metrics
@@ -149,10 +205,13 @@ class SearchProgress:
         elapsed = self._format_clock(perf_counter() - self._started_at)
         eta_seconds = self._eta_seconds()
         eta = self._format_clock(eta_seconds) if eta_seconds is not None else "n/a"
+        worst_case_eta = format_log10_seconds(self._complexity_eta_log10_seconds)
+        if len(worst_case_eta) > 10:
+            worst_case_eta = worst_case_eta[:9] + "+"
         attempt = min(self._attempt, 99_999_999)
         return (
             f"try {attempt:0{self._ATTEMPT_WIDTH}d} "
-            f"| T+{elapsed:>9} | ETA~{eta:>9}"
+            f"| T+{elapsed:>9} | ETA~{eta:>9} | WC~{worst_case_eta:>10}"
         )
 
     def _refresh_status(self) -> None:
@@ -176,6 +235,9 @@ class SearchProgress:
             "eta_factor": (
                 f"{eta_seconds:.1f}s (heuristic)"
                 if eta_seconds is not None else "n/a"
+            ),
+            "worst_case_eta": format_log10_seconds(
+                self._complexity_eta_log10_seconds
             ),
             **self._metrics,
         }

@@ -21,7 +21,9 @@ from C53.pollard_rho import (
     RhoAttempt,
     pollard_rho,
 )
-from C53.progress import create_progress_bar
+from C53.progress import (
+    create_progress_bar, estimate_log10_seconds, format_log10_seconds,
+)
 from C53.quadratic_sieve import (
     QuadraticSieve, QuadraticSieveResult, format_exponent_vector,
 )
@@ -29,6 +31,56 @@ from C53.factorization_common import SmoothRelation
 
 
 class FactorizationTests(unittest.TestCase):
+    def test_log10_runtime_estimator_and_formatter(self) -> None:
+        estimate = estimate_log10_seconds(
+            remaining_operations=100,
+            measured_operation_seconds=2.0,
+            measured_operations=10,
+            complexity_scale_log10=3.0,
+        )
+        self.assertIsNotNone(estimate)
+        self.assertAlmostEqual(estimate or 0, 4.3010299957, places=8)
+        self.assertEqual(format_log10_seconds(estimate), "2e+04s")
+        self.assertIsNone(estimate_log10_seconds(0, 1.0, 1))
+        self.assertIsNone(estimate_log10_seconds(10, 0.0, 1))
+
+    def test_qs_and_cfrac_worst_case_eta_estimates(self) -> None:
+        number = 10_403
+        qs = QuadraticSieve(bound=2, interval=10, max_attempts=2, progress=False)
+        qs_eta = qs._estimate_worst_case_eta_log10_seconds(
+            number, initial_bound=2, completed_checks=1,
+            measured_seconds=0.001, measured_checks=1, current_base_size=3,
+        )
+        self.assertIsNotNone(qs_eta)
+
+        cfrac = ContinuedFractionFactorization(
+            bound=2, max_iterations=10, max_attempts=2, progress=False
+        )
+        cfrac_eta = cfrac._estimate_worst_case_eta_log10_seconds(
+            number, completed_convergents=1,
+            measured_seconds=0.001, measured_convergents=1, base_size=3,
+        )
+        self.assertIsNotNone(cfrac_eta)
+
+    def test_p_minus_one_worst_case_eta_uses_measured_modular_exponentiation(self) -> None:
+        number = 10_007 * 10_009
+        attempts = [
+            PollardPMinusOneAttempt(
+                base=2 + index,
+                exponents=(1, 1, 1),
+                initial_divisor=1,
+                divisor=1,
+                elapsed=0.006,
+                bound=100,
+                operation_elapsed=0.005,
+            )
+            for index in range(5)
+        ]
+        estimate = PollardPMinusOne._estimate_factor_eta_log10_seconds(
+            number, attempts
+        )
+        self.assertIsNotNone(estimate)
+
     def assert_valid_factor(self, number: int, factor: int | None) -> None:
         self.assertIsNotNone(factor)
         assert factor is not None
@@ -295,6 +347,7 @@ class FactorizationTests(unittest.TestCase):
                 divisor=1,
                 elapsed=0.005,
                 bound=100,
+                operation_elapsed=0.005,
             )
             for index in range(5)
         ]
@@ -307,7 +360,7 @@ class FactorizationTests(unittest.TestCase):
         self.assertEqual(estimate.calibration_attempts, 5)
         self.assertEqual(estimate.complexity_units, 1_000 * number.bit_length() ** 2)
 
-    def test_p_minus_one_does_not_invent_factor_eta(self) -> None:
+    def test_p_minus_one_factor_eta_waits_for_operation_samples(self) -> None:
         algorithm = PollardPMinusOne(1_000, progress=False)
         attempts = tuple(
             PollardPMinusOneAttempt(
@@ -317,6 +370,7 @@ class FactorizationTests(unittest.TestCase):
                 divisor=1,
                 elapsed=0.05,
                 bound=1_000,
+                operation_elapsed=0.04,
             )
             for index in range(5)
         )
@@ -342,7 +396,10 @@ class FactorizationTests(unittest.TestCase):
         self.assertIn("O(B*k^2)", report)
         self.assertIn("Per-base time:", report)
         self.assertIn("Next batch (6 bases):", report)
-        self.assertIn("Time to factor: n/a.", report)
+        self.assertIn(
+            "Worst-case factor ETA (exhaustive base sweep, O(n^2*k^2)): 10^",
+            report,
+        )
         self.assertNotIn("Dickman function", report)
         self.assertNotIn("The complexity O(B*k^2) determines", report)
 
@@ -427,6 +484,19 @@ class FactorizationTests(unittest.TestCase):
         self.assert_valid_factor(number, cfrac.factor)
         self.assertGreater(len(cfrac.attempt_bounds), 3)
 
+    def test_complexity_eta_does_not_set_heuristic_eta(self) -> None:
+        progress = create_progress_bar(
+            total=1, desc="test", unit="step", enabled=False
+        )
+        try:
+            progress._work_done = 1
+            progress._started_at -= 1.0
+            progress.set_complexity_eta_log10_seconds(12.0)
+            self.assertIsNotNone(progress.complexity_eta_log10_seconds)
+            self.assertIsNone(progress.eta_seconds)
+        finally:
+            progress.close()
+
     def test_progress_budget_and_work_are_cumulative(self) -> None:
         progress = create_progress_bar(
             total=2, desc="test", unit="step", enabled=False
@@ -455,12 +525,15 @@ class FactorizationTests(unittest.TestCase):
                 progress.set_attempt(1)
                 progress.set_description("attempt 1; B=1000")
                 progress.set_eta_work_remaining(25)
+                progress.set_complexity_eta_log10_seconds(123.0)
                 progress.set_postfix(budget=100, divisor=1)
                 progress.update(1)
                 status_after = progress._status_text()
             self.assertEqual(len(status_before), len(status_after))
             self.assertIn("try 00000001", status_after)
             self.assertIn("ETA~", status_after)
+            self.assertIn("WC~   10^123s", status_after)
+            self.assertIn("worst_case_eta=10^123s", output.getvalue())
             self.assertIn("work_total=1", output.getvalue())
             self.assertIn("budget=100", output.getvalue())
             self.assertIn("divisor=1", output.getvalue())
@@ -485,7 +558,10 @@ class FactorizationTests(unittest.TestCase):
         self.assertIn("Status: interrupted", output.getvalue())
         self.assertIn("l_i values:", output.getvalue())
         self.assertIn("Execution time:", output.getvalue())
-        self.assertIn("Time to factor: n/a.", output.getvalue())
+        self.assertIn(
+            "Worst-case factor ETA (exhaustive base sweep, O(n^2*k^2)):",
+            output.getvalue(),
+        )
         self.assertIn("Per-base time: n/a (1/5 samples).", output.getvalue())
 
     def test_quadratic_sieve_prints_partial_report_after_keyboard_interrupt(self) -> None:
@@ -535,6 +611,7 @@ class FactorizationTests(unittest.TestCase):
         self.assertIn("P_i | P_i^2 mod n", output.getvalue())
         self.assertIn("Dependencies: GF(2).", output.getvalue())
         self.assertIn("Smooth relations:", output.getvalue())
+        self.assertIn("Worst-case factor ETA", output.getvalue())
 
     def test_progress_can_be_disabled_explicitly(self) -> None:
         algorithms = (
