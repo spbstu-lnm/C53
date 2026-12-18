@@ -7,7 +7,7 @@ from statistics import median
 from time import perf_counter
 
 from .factorization_algorithm import FactorizationAlgorithm, format_sequence
-from .factorization_common import integer_ceil_sqrt, is_probable_prime, primes_up_to
+from .factorization_common import is_probable_prime, primes_up_to
 from .gcd import ExtendedEuclidAlgorithm
 from .progress import (
     create_progress_bar, estimate_log10_seconds, format_log10_seconds,
