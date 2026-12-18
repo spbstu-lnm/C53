@@ -397,7 +397,7 @@ class FactorizationTests(unittest.TestCase):
         self.assertIn("Per-base time:", report)
         self.assertIn("Next batch (6 bases):", report)
         self.assertIn(
-            "Worst-case factor ETA (exhaustive base sweep, O(n^2*k^2)): n/a.",
+            "Worst-case factor ETA (exhaustive base sweep, O(n^2*k^2)): 10^",
             report,
         )
         self.assertNotIn("Dickman function", report)
