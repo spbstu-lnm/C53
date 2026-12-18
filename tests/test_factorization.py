@@ -40,7 +40,7 @@ class FactorizationTests(unittest.TestCase):
         )
         self.assertIsNotNone(estimate)
         self.assertAlmostEqual(estimate or 0, 4.3010299957, places=8)
-        self.assertEqual(format_log10_seconds(estimate), "10^4.3s")
+        self.assertEqual(format_log10_seconds(estimate), "2e+04s")
         self.assertIsNone(estimate_log10_seconds(0, 1.0, 1))
         self.assertIsNone(estimate_log10_seconds(10, 0.0, 1))
 
@@ -360,7 +360,7 @@ class FactorizationTests(unittest.TestCase):
         self.assertEqual(estimate.calibration_attempts, 5)
         self.assertEqual(estimate.complexity_units, 1_000 * number.bit_length() ** 2)
 
-    def test_p_minus_one_does_not_invent_factor_eta(self) -> None:
+    def test_p_minus_one_factor_eta_waits_for_operation_samples(self) -> None:
         algorithm = PollardPMinusOne(1_000, progress=False)
         attempts = tuple(
             PollardPMinusOneAttempt(
@@ -482,6 +482,19 @@ class FactorizationTests(unittest.TestCase):
         self.assertGreater(len(quadratic.intervals), 3)
         self.assert_valid_factor(number, cfrac.factor)
         self.assertGreater(len(cfrac.attempt_bounds), 3)
+
+    def test_complexity_eta_does_not_set_heuristic_eta(self) -> None:
+        progress = create_progress_bar(
+            total=1, desc="test", unit="step", enabled=False
+        )
+        try:
+            progress._work_done = 1
+            progress._started_at -= 1.0
+            progress.set_complexity_eta_log10_seconds(12.0)
+            self.assertIsNotNone(progress.complexity_eta_log10_seconds)
+            self.assertIsNone(progress.eta_seconds)
+        finally:
+            progress.close()
 
     def test_progress_budget_and_work_are_cumulative(self) -> None:
         progress = create_progress_bar(
