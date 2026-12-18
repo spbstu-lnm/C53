@@ -437,7 +437,7 @@ class PollardPMinusOne(FactorizationAlgorithm[PollardPMinusOneResult]):
         bit_length = number.bit_length()
         samples = [
             attempt.operation_elapsed / (attempt.bound * bit_length * bit_length)
-            for attempt in attempts
+            for attempt in attempts[-20:]
             if attempt.completed and attempt.operation_elapsed > 0 and attempt.bound >= 2
         ]
         if not samples:
