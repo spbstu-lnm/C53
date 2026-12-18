@@ -236,6 +236,39 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
             main_operation_count=main_operation_count,
         )
 
+    def _estimate_worst_case_eta_log10_seconds(
+        self,
+        number: int,
+        completed_convergents: int,
+        measured_seconds: float,
+        measured_convergents: int,
+        base_size: int,
+    ) -> float | None:
+        """Estimate remaining work through the direct trial-division fallback.
+
+        The factor-base bound grows linearly by ``self.bound`` after each
+        batch. A composite number has a prime factor no greater than sqrt(n),
+        so the direct prime check finds it after at most ceil(sqrt(n)/B)
+        stages. Each stage can examine at most the sum of all pass budgets.
+        """
+        root_bound = integer_ceil_sqrt(number)
+        max_stages = (root_bound + self.bound - 1) // self.bound
+        stage_budget = (
+            self.max_iterations * self.max_attempts * (self.max_attempts + 1) // 2
+        )
+        max_total = max_stages * stage_budget
+        remaining = max(0, max_total - completed_convergents)
+        if remaining == 0 or base_size <= 0:
+            return None
+        return estimate_log10_seconds(
+            remaining,
+            measured_seconds,
+            measured_convergents,
+            complexity_scale_log10=(
+                log10(root_bound + 1) - log10(base_size)
+            ),
+        )
+
     def _run_attempt(
         self,
         number: int,
@@ -288,16 +321,13 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                 if progress_bar is not None:
                     progress_bar.update(1)
                     if operation_stats is not None:
-                        remaining = max(0, max_total_convergents - progress_bar.n)
                         progress_bar.set_complexity_eta_log10_seconds(
-                            estimate_log10_seconds(
-                                remaining,
+                            self._estimate_worst_case_eta_log10_seconds(
+                                number,
+                                progress_bar.n,
                                 operation_stats[0],
                                 operation_stats[1],
-                                complexity_scale_log10=(
-                                    log10(integer_ceil_sqrt(number) + 1)
-                                    - log10(max(1, len(base)))
-                                ),
+                                len(base),
                             )
                         )
                     if exponents is not None:
@@ -380,20 +410,12 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         found = len(result.relations)
         estimate = estimate_smooth_relation_eta(result.elapsed, found, target)
         print(f"Smooth relations: {found}/{target}.")
-        root_bound = integer_ceil_sqrt(result.number)
-        max_stages = (root_bound + self.bound - 1) // self.bound
-        stage_work_budget = (
-            self.max_iterations * self.max_attempts * (self.max_attempts + 1) // 2
-        )
-        max_total_convergents = max_stages * stage_work_budget
-        remaining_convergents = max(0, max_total_convergents - result.convergents_examined)
-        worst_case_eta = estimate_log10_seconds(
-            remaining_convergents,
+        worst_case_eta = self._estimate_worst_case_eta_log10_seconds(
+            result.number,
+            result.convergents_examined,
             result.main_operation_elapsed,
             result.main_operation_count,
-            complexity_scale_log10=(
-                log10(root_bound + 1) - log10(max(1, len(result.factor_base)))
-            ),
+            len(result.factor_base),
         )
         print(
             "Worst-case factor ETA (trial-division fallback, "
