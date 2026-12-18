@@ -90,6 +90,14 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         main_operation_count = 0
         growth_period = self.max_attempts
         attempt = 0
+        bound_for_budget = self.bound
+        worst_case_stages = 0
+        while bound_for_budget < root:
+            worst_case_stages += 1
+            bound_for_budget *= 2
+        worst_case_check_budget = (
+            worst_case_stages * self.max_attempts * self.interval
+        )
         progress_bar = create_progress_bar(
             total=self.interval * self.max_attempts,
             desc="Quadratic sieve",
@@ -136,6 +144,8 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
                         self._estimate_worst_case_eta_log10_seconds(
                             number, self.bound, progress_bar.n,
                             main_operation_elapsed, main_operation_count, len(base),
+                            root_bound=root,
+                            total_check_budget=worst_case_check_budget,
                         )
                     )
 
@@ -260,6 +270,9 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         measured_seconds: float,
         measured_checks: int,
         current_base_size: int,
+        *,
+        root_bound: int | None = None,
+        total_check_budget: int | None = None,
     ) -> float | None:
         """Estimate the remaining bounded search through O(sqrt(n)*log n) intervals.
 
@@ -267,13 +280,15 @@ class QuadraticSieve(FactorizationAlgorithm[QuadraticSieveResult]):
         its bound reaches ceil(sqrt(n)), the algorithm's direct prime check
         must find a non-trivial factor of a composite input.
         """
-        root = integer_ceil_sqrt(number)
-        bound = initial_bound
-        stages = 0
-        while bound < root:
-            stages += 1
-            bound *= 2
-        total_checks = stages * self.max_attempts * self.interval
+        root = root_bound if root_bound is not None else integer_ceil_sqrt(number)
+        if total_check_budget is None:
+            bound = initial_bound
+            stages = 0
+            while bound < root:
+                stages += 1
+                bound *= 2
+            total_check_budget = stages * self.max_attempts * self.interval
+        total_checks = total_check_budget
         remaining_checks = max(0, total_checks - completed_checks)
         if remaining_checks == 0 or current_base_size <= 0:
             return None
