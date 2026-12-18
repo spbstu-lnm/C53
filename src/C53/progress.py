@@ -206,6 +206,8 @@ class SearchProgress:
         eta_seconds = self._eta_seconds()
         eta = self._format_clock(eta_seconds) if eta_seconds is not None else "n/a"
         worst_case_eta = format_log10_seconds(self._complexity_eta_log10_seconds)
+        if len(worst_case_eta) > 10:
+            worst_case_eta = worst_case_eta[:9] + "+"
         attempt = min(self._attempt, 99_999_999)
         return (
             f"try {attempt:0{self._ATTEMPT_WIDTH}d} "
