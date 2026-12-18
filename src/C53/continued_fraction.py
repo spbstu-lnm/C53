@@ -83,8 +83,6 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         stage_work_budget = (
             self.max_iterations * self.max_attempts * (self.max_attempts + 1) // 2
         )
-        max_stages = (root_bound + self.bound - 1) // self.bound
-        max_total_convergents = max_stages * stage_work_budget
         progress_bar = create_progress_bar(
             total=stage_work_budget,
             desc="CFRAC",
@@ -124,8 +122,7 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
                 )
                 base, convergents, relations, _, _, _, examined, interrupted, eta_ready = self._run_attempt(
                     number, root, current_bound, iteration_limit, progress_bar,
-                    current_base, seen_relations, max_total_convergents,
-                    main_operation_stats,
+                    current_base, seen_relations, main_operation_stats,
                 )
                 current_base = base
                 convergents_examined += examined
@@ -278,7 +275,6 @@ class ContinuedFractionFactorization(FactorizationAlgorithm[ContinuedFractionRes
         progress_bar=None,
         base: list[int] | None = None,
         known_relation_lefts: set[int] | None = None,
-        max_total_convergents: int = 0,
         operation_stats: list[float | int] | None = None,
     ) -> tuple[
         list[int], list[tuple[int, int]], list[SmoothRelation],
